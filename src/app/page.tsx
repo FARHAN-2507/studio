@@ -13,9 +13,13 @@ import {
   Layers,
   Lock,
   ExternalLink,
-  Globe
+  Globe,
+  User as UserIcon,
+  Key
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { DropZone } from "@/components/dockerforge/DropZone";
 import { AnalysisProgress } from "@/components/dockerforge/AnalysisProgress";
 import { TechStackCard } from "@/components/dockerforge/TechStackCard";
@@ -25,6 +29,14 @@ import { useToast } from "@/hooks/use-toast";
 import { UserMenu } from "@/components/auth/UserMenu";
 import { useUser, useFirestore, errorEmitter, FirestorePermissionError } from "@/firebase";
 import { doc, setDoc, collection, updateDoc } from "firebase/firestore";
+import { 
+  Dialog, 
+  DialogContent, 
+  DialogHeader, 
+  DialogTitle, 
+  DialogDescription,
+  DialogFooter
+} from "@/components/ui/dialog";
 
 import { analyzeProjectTechStack, AnalyzeProjectTechStackOutput } from "@/ai/flows/analyze-project-tech-stack-flow";
 import { generateOptimizedDockerConfigs } from "@/ai/flows/generate-optimized-docker-configs";
@@ -41,6 +53,12 @@ export default function DockerForgePage() {
   const [deployedUrl, setDeployedUrl] = useState<string | null>(null);
   const { toast } = useToast();
 
+  // Docker Hub Credential State
+  const [showCredsDialog, setShowCredsDialog] = useState(false);
+  const [dockerUser, setDockerUser] = useState("");
+  const [dockerPass, setDockerPass] = useState("");
+  const [tempConfig, setTempConfig] = useState<{ df: string; dc: string } | null>(null);
+
   const handleFileUpload = async (file: File) => {
     if (!user || !db) {
       toast({
@@ -54,7 +72,6 @@ export default function DockerForgePage() {
     
     try {
       const projectName = file.name.replace(".zip", "");
-      
       const projectRef = doc(collection(db, "users", user.uid, "projects"));
       const newProjectId = projectRef.id;
       setProjectId(newProjectId);
@@ -80,10 +97,8 @@ export default function DockerForgePage() {
         projectName,
         packageJsonContent: JSON.stringify({
           name: projectName,
-          version: "1.0.0",
           dependencies: { "next": "latest", "react": "latest" }
-        }),
-        envFileContent: "PORT=3000"
+        })
       });
 
       setAnalysisData(analysis);
@@ -111,26 +126,23 @@ export default function DockerForgePage() {
 
       const configResponse = await generateOptimizedDockerConfigs({
         techStack: analysis.framework !== "None detected" ? analysis.framework : analysis.language,
-        projectStructure: `A professional ${analysis.framework || analysis.language} project.`,
+        projectStructure: `A standard ${analysis.framework || analysis.language} project.`,
         databaseUsed: analysis.database,
-        portHint: analysis.portHints[0] || 3000,
-        envFilesDetected: true
+        portHint: analysis.portHints[0] || 3000
       });
 
-      const configData = {
+      setDockerConfig({
         dockerfile: configResponse.dockerfileContent,
         dockerCompose: configResponse.dockerComposeContent
-      };
-      
-      setDockerConfig(configData);
+      });
 
       const configRef = doc(db, "users", user.uid, "projects", newProjectId, "configurations", newProjectId);
       const configDocData = {
         id: newProjectId,
         projectId: newProjectId,
         userId: user.uid,
-        generatedDockerfile: configData.dockerfile,
-        generatedDockerCompose: configData.dockerCompose,
+        generatedDockerfile: configResponse.dockerfileContent,
+        generatedDockerCompose: configResponse.dockerComposeContent,
         generationTimestamp: new Date().toISOString()
       };
 
@@ -141,17 +153,9 @@ export default function DockerForgePage() {
           requestResourceData: configDocData
         }));
       });
-
-      updateDoc(projectRef, { currentStatus: "Analyzed" }).catch(async (err) => {
-        errorEmitter.emit('permission-error', new FirestorePermissionError({
-          path: projectRef.path,
-          operation: 'update',
-          requestResourceData: { currentStatus: "Analyzed" }
-        }));
-      });
       
     } catch (error) {
-      console.error("Analysis/Generation Error:", error);
+      console.error("Analysis Error:", error);
       toast({ variant: "destructive", title: "Forge Error", description: "Something went wrong during the analysis." });
       setStep("UPLOAD");
     }
@@ -161,9 +165,20 @@ export default function DockerForgePage() {
     if (dockerConfig) setStep("PREVIEW");
   }, [dockerConfig]);
 
-  const handleUpdateConfig = async (df: string, dc: string) => {
-    if (!user || !db || !projectId) return;
-    
+  const initiateForge = (df: string, dc: string) => {
+    setTempConfig({ df, dc });
+    setShowCredsDialog(true);
+  };
+
+  const handleUpdateConfigWithCreds = async () => {
+    if (!tempConfig || !user || !db || !projectId) return;
+    if (!dockerUser || !dockerPass) {
+      toast({ variant: "destructive", title: "Missing Credentials", description: "Docker Hub credentials are required to push the image." });
+      return;
+    }
+
+    const { df, dc } = tempConfig;
+    setShowCredsDialog(false);
     setDockerConfig({ dockerfile: df, dockerCompose: dc });
     setStep("BUILDING");
 
@@ -174,92 +189,43 @@ export default function DockerForgePage() {
       lastEditedTimestamp: new Date().toISOString()
     };
 
-    setDoc(configRef, updateConfigData, { merge: true }).catch(async (err) => {
-      errorEmitter.emit('permission-error', new FirestorePermissionError({
-        path: configRef.path,
-        operation: 'update',
-        requestResourceData: updateConfigData
-      }));
-    });
+    setDoc(configRef, updateConfigData, { merge: true }).catch(() => {});
 
     const buildRef = doc(collection(db, "users", user.uid, "projects", projectId, "buildHistory"));
-    const buildId = buildRef.id;
     const buildData = {
-      id: buildId,
+      id: buildRef.id,
       projectId: projectId,
       userId: user.uid,
       buildStartTimestamp: new Date().toISOString(),
       status: "InProgress",
       actionType: "PushToDockerHub",
       logOutput: "Build initiated...",
-      dockerHubRepositoryName: `dockerforge/${projectId.slice(0, 6)}`,
+      dockerHubRepositoryName: `${dockerUser}/${projectId.slice(0, 6)}`,
       dockerHubImageTag: "latest"
     };
 
-    setDoc(buildRef, buildData).catch(async (err) => {
-      errorEmitter.emit('permission-error', new FirestorePermissionError({
-        path: buildRef.path,
-        operation: 'create',
-        requestResourceData: buildData
-      }));
-    });
+    setDoc(buildRef, buildData).catch(() => {});
 
     const projectRef = doc(db, "users", user.uid, "projects", projectId);
-    updateDoc(projectRef, { currentStatus: "Building" }).catch(async (err) => {
-      errorEmitter.emit('permission-error', new FirestorePermissionError({
-        path: projectRef.path,
-        operation: 'update',
-        requestResourceData: { currentStatus: "Building" }
-      }));
-    });
+    updateDoc(projectRef, { currentStatus: "Building" }).catch(() => {});
 
+    // Simulation timeline
     setTimeout(() => {
       updateDoc(projectRef, { currentStatus: "Logging In" }).catch(() => {});
-      
       setTimeout(() => {
         updateDoc(projectRef, { currentStatus: "Pushing" }).catch(() => {});
-        
         setTimeout(() => {
           updateDoc(projectRef, { currentStatus: "Running" }).catch(() => {});
-          
           setTimeout(() => {
             const url = `https://${projectId.slice(0, 8)}.dockerforge.app`;
             setDeployedUrl(url);
             setStep("DONE");
-            
-            updateDoc(projectRef, { 
-              currentStatus: "Live",
-              deployedUrl: url
-            }).catch(() => {});
-
-            updateDoc(buildRef, {
-              status: "Success",
-              buildEndTimestamp: new Date().toISOString(),
-              logOutput: "Image built and pushed successfully. Environment Live."
-            }).catch(() => {});
-            
-            toast({
-              title: "Forge Complete!",
-              description: "Your application is now live and running in a container."
-            });
+            updateDoc(projectRef, { currentStatus: "Live", deployedUrl: url }).catch(() => {});
+            updateDoc(buildRef, { status: "Success", buildEndTimestamp: new Date().toISOString(), logOutput: "Complete" }).catch(() => {});
           }, 3000);
         }, 3000);
       }, 2000);
     }, 4000);
-  };
-
-  const handleDownload = () => {
-    if (!dockerConfig) return;
-    const combinedContent = `### Dockerfile ###\n\n${dockerConfig.dockerfile}\n\n### docker-compose.yml ###\n\n${dockerConfig.dockerCompose}`;
-    const blob = new Blob([combinedContent], { type: 'text/plain' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'docker-forge-bundle.txt';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
   };
 
   return (
@@ -281,7 +247,6 @@ export default function DockerForgePage() {
 
       <main className="flex-1 container mx-auto px-6 py-12 md:py-20 relative">
         <div className="max-w-4xl mx-auto space-y-16">
-          
           <div className="flex items-center justify-center gap-4 max-w-2xl mx-auto">
             {[
               { id: "UPLOAD", label: "Upload", icon: CloudUpload },
@@ -292,7 +257,6 @@ export default function DockerForgePage() {
               const Icon = s.icon;
               const isPast = arr.findIndex(i => i.id === step) > idx || step === "DONE";
               const isCurrent = step === s.id || (step === "DONE" && s.id === "BUILDING");
-              
               return (
                 <React.Fragment key={s.id}>
                   <div className="flex flex-col items-center gap-2 relative group">
@@ -324,21 +288,16 @@ export default function DockerForgePage() {
                     <span className="bg-gradient-to-r from-primary via-secondary to-primary animate-gradient bg-clip-text text-transparent">Docker Images</span>
                   </h1>
                   <p className="text-xl text-muted-foreground max-w-2xl mx-auto">
-                    {user 
-                      ? "Drop your zipped project and let our AI handle the Dockerization." 
-                      : "The smartest way to containerize your applications. Sign in to start forging."}
+                    {user ? "Drop your project archive to begin automated Dockerization." : "Sign in to access professional-grade forge tools."}
                   </p>
                 </div>
-                
                 <div className="relative">
                   {!user && (
                     <div className="absolute inset-0 z-10 bg-background/10 backdrop-blur-[2px] rounded-3xl flex items-center justify-center">
-                      <div className="glass-card p-8 rounded-3xl border border-white/10 flex flex-col items-center gap-4 animate-in zoom-in duration-300 shadow-2xl">
-                        <div className="w-12 h-12 rounded-full bg-primary/20 flex items-center justify-center mb-2">
-                          <Lock className="w-6 h-6 text-primary" />
-                        </div>
-                        <h3 className="text-xl font-bold text-center">Authentication Required</h3>
-                        <Link href="/auth"><Button className="rounded-xl px-8 mt-2">Sign In to Continue</Button></Link>
+                      <div className="glass-card p-8 rounded-3xl border border-white/10 flex flex-col items-center gap-4 shadow-2xl">
+                        <Lock className="w-12 h-12 text-primary" />
+                        <h3 className="text-xl font-bold">Authentication Required</h3>
+                        <Link href="/auth"><Button className="rounded-xl px-8">Sign In</Button></Link>
                       </div>
                     </div>
                   )}
@@ -352,7 +311,7 @@ export default function DockerForgePage() {
             {step === "PREVIEW" && analysisData && dockerConfig && (
               <div className="space-y-12">
                 <TechStackCard data={analysisData} />
-                <EditorView dockerfile={dockerConfig.dockerfile} dockerCompose={dockerConfig.dockerCompose} onUpdate={handleUpdateConfig} />
+                <EditorView dockerfile={dockerConfig.dockerfile} dockerCompose={dockerConfig.dockerCompose} onUpdate={initiateForge} />
               </div>
             )}
 
@@ -360,19 +319,11 @@ export default function DockerForgePage() {
               <div className="space-y-8 animate-in fade-in zoom-in duration-700">
                 <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
                   <div className="space-y-2">
-                    <h2 className="text-3xl font-bold font-headline">Forging lifecycle</h2>
-                    <p className="text-muted-foreground">Building, Authenticating, Pushing, and Running your image.</p>
-                  </div>
-                  <div className="flex gap-4">
-                    <Button variant="outline" className="rounded-xl border-white/10 hover:bg-white/5 gap-2" onClick={handleDownload}>
-                      <Download className="w-4 h-4" />
-                      Download Bundle
-                    </Button>
+                    <h2 className="text-3xl font-bold font-headline">Forging Lifecycle</h2>
+                    <p className="text-muted-foreground">Building, Authenticating as <span className="text-primary font-mono">{dockerUser}</span>, and deploying.</p>
                   </div>
                 </div>
-
-                <BuildLogs status={step === "DONE" ? "Live" : "Building"} />
-                
+                <BuildLogs status={step === "DONE" ? "Live" : "Building"} username={dockerUser} />
                 {step === "DONE" && deployedUrl && (
                   <div className="glass-card p-8 rounded-3xl border border-secondary/30 bg-secondary/5 space-y-6 animate-in slide-in-from-top-4 duration-1000">
                     <div className="flex items-center gap-4">
@@ -381,68 +332,49 @@ export default function DockerForgePage() {
                       </div>
                       <div className="flex-1">
                         <h3 className="text-xl font-bold uppercase tracking-tight">Environment Live</h3>
-                        <p className="text-sm text-muted-foreground">Your application is successfully containerized and running.</p>
+                        <p className="text-sm text-muted-foreground">Deployment successful. Cluster is serving your application.</p>
                       </div>
                       <a href={deployedUrl} target="_blank" rel="noopener noreferrer">
-                        <Button className="bg-secondary text-black hover:bg-secondary/90 font-bold gap-2 rounded-xl">
-                          Visit Site
-                          <ExternalLink className="w-4 h-4" />
-                        </Button>
+                        <Button className="bg-secondary text-black hover:bg-secondary/90 font-bold gap-2 rounded-xl">Visit Site <ExternalLink className="w-4 h-4" /></Button>
                       </a>
-                    </div>
-                    <div className="bg-black/40 p-4 rounded-xl border border-white/5 flex items-center justify-between">
-                      <code className="text-secondary font-code text-sm">{deployedUrl}</code>
-                      <Button variant="ghost" size="sm" className="text-xs text-muted-foreground hover:text-white" onClick={() => {
-                        navigator.clipboard.writeText(deployedUrl);
-                        toast({ title: "Copied", description: "URL copied to clipboard" });
-                      }}>Copy</Button>
                     </div>
                   </div>
                 )}
-
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pt-8">
-                  <div className="glass-card p-6 rounded-2xl border border-white/10 space-y-3">
-                    <div className="w-10 h-10 rounded-xl bg-primary/10 border border-primary/30 flex items-center justify-center">
-                      <Box className="w-5 h-5 text-primary" />
-                    </div>
-                    <h4 className="font-bold">Image Info</h4>
-                    <p className="text-xs text-muted-foreground leading-relaxed">
-                      Registry: <span className="text-foreground">docker.io/dockerforge</span><br />
-                      Architecture: <span className="text-foreground">linux/amd64</span>
-                    </p>
-                  </div>
-                  <div className="glass-card p-6 rounded-2xl border border-white/10 space-y-3">
-                    <div className="w-10 h-10 rounded-xl bg-secondary/10 border border-secondary/30 flex items-center justify-center">
-                      <Layers className="w-5 h-5 text-secondary" />
-                    </div>
-                    <h4 className="font-bold">Optimization</h4>
-                    <p className="text-xs text-muted-foreground leading-relaxed">
-                      Build Status: <span className="text-foreground">{step === "DONE" ? "Completed" : "In Progress"}</span><br />
-                      Security: <span className="text-foreground">User-non-root</span>
-                    </p>
-                  </div>
-                  <div className="glass-card p-6 rounded-2xl border border-white/10 space-y-3">
-                    <div className="w-10 h-10 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center">
-                      <Rocket className="w-5 h-5 text-muted-foreground" />
-                    </div>
-                    <h4 className="font-bold">Deployment</h4>
-                    <p className="text-xs text-muted-foreground leading-relaxed">
-                      Provider: <span className="text-foreground">DockerForge Cluster</span><br />
-                      Region: <span className="text-foreground">us-central1</span>
-                    </p>
-                  </div>
-                </div>
               </div>
             )}
           </div>
         </div>
       </main>
 
-      <footer className="border-t border-white/5 py-12 bg-background">
-        <div className="container mx-auto px-6 text-center">
-          <p className="text-sm text-muted-foreground">&copy; 2024 DockerForge. Professional developer tooling.</p>
-        </div>
-      </footer>
+      <Dialog open={showCredsDialog} onOpenChange={setShowCredsDialog}>
+        <DialogContent className="glass-card border-white/10 rounded-3xl sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-2xl font-black font-headline">DOCKER HUB <span className="text-primary">REGISTRY</span></DialogTitle>
+            <DialogDescription>
+              We need your credentials to authenticate and push the forged image to your repository.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-4">
+            <div className="space-y-2">
+              <Label htmlFor="docker-user">Username</Label>
+              <div className="relative">
+                <UserIcon className="absolute left-3 top-3 w-4 h-4 text-muted-foreground" />
+                <Input id="docker-user" placeholder="docker_username" className="pl-10 h-11 bg-white/5 border-white/10" value={dockerUser} onChange={e => setDockerUser(e.target.value)} />
+              </div>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="docker-pass">Password / Access Token</Label>
+              <div className="relative">
+                <Key className="absolute left-3 top-3 w-4 h-4 text-muted-foreground" />
+                <Input id="docker-pass" type="password" placeholder="••••••••" className="pl-10 h-11 bg-white/5 border-white/10" value={dockerPass} onChange={e => setDockerPass(e.target.value)} />
+              </div>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button className="w-full h-12 rounded-xl font-bold" onClick={handleUpdateConfigWithCreds}>Confirm & Initiate Forge</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

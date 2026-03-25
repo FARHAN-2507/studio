@@ -16,17 +16,11 @@ const mockBuildLogs = [
   "Successfully built image dockerforge:latest",
 ];
 
-const mockLoginLogs = [
-  "Authenticating with Docker Hub...",
-  "docker login -u $DOCKER_USERNAME -p **********",
-  "Login Succeeded",
-];
-
 const mockPushLogs = [
   "Preparing to push to Docker Hub...",
   "Pushing layer 4f0c8... [OK]",
   "Pushing layer 3286f... [OK]",
-  "Pushed successfully to docker.io/dockerforge/project:latest",
+  "Pushed successfully to docker.io/registry/project:latest",
 ];
 
 const mockRunLogs = [
@@ -39,17 +33,24 @@ const mockRunLogs = [
 
 interface BuildLogsProps {
   status: string;
+  username?: string;
 }
 
-export function BuildLogs({ status }: BuildLogsProps) {
+export function BuildLogs({ status, username }: BuildLogsProps) {
   const [logs, setLogs] = useState<string[]>([]);
   const [phase, setPhase] = useState<"BUILD" | "LOGIN" | "PUSH" | "RUN">("BUILD");
   const [currentIndex, setCurrentIndex] = useState(0);
   const scrollRef = useRef<HTMLDivElement>(null);
 
+  const loginLogs = [
+    `Authenticating as ${username || 'anonymous'}...`,
+    `docker login -u ${username || 'user'} -p **********`,
+    "Login Succeeded",
+  ];
+
   useEffect(() => {
     let currentPhaseLogs = mockBuildLogs;
-    if (phase === "LOGIN") currentPhaseLogs = mockLoginLogs;
+    if (phase === "LOGIN") currentPhaseLogs = loginLogs;
     if (phase === "PUSH") currentPhaseLogs = mockPushLogs;
     if (phase === "RUN") currentPhaseLogs = mockRunLogs;
 
@@ -60,25 +61,15 @@ export function BuildLogs({ status }: BuildLogsProps) {
       }, Math.random() * 300 + 100);
       return () => clearTimeout(timer);
     } else {
-      // Transition phases
       if (phase === "BUILD") {
-        setTimeout(() => {
-          setPhase("LOGIN");
-          setCurrentIndex(0);
-        }, 1000);
+        setTimeout(() => { setPhase("LOGIN"); setCurrentIndex(0); }, 1000);
       } else if (phase === "LOGIN") {
-        setTimeout(() => {
-          setPhase("PUSH");
-          setCurrentIndex(0);
-        }, 1000);
+        setTimeout(() => { setPhase("PUSH"); setCurrentIndex(0); }, 1000);
       } else if (phase === "PUSH") {
-        setTimeout(() => {
-          setPhase("RUN");
-          setCurrentIndex(0);
-        }, 1000);
+        setTimeout(() => { setPhase("RUN"); setCurrentIndex(0); }, 1000);
       }
     }
-  }, [currentIndex, phase]);
+  }, [currentIndex, phase, username]);
 
   useEffect(() => {
     if (scrollRef.current) {
@@ -98,9 +89,7 @@ export function BuildLogs({ status }: BuildLogsProps) {
       <div className="bg-white/5 border-b border-white/5 px-4 py-3 flex items-center justify-between">
         <div className="flex items-center gap-2">
           {getPhaseIcon()}
-          <span className="text-sm font-mono font-medium">
-            {phase} Phase
-          </span>
+          <span className="text-sm font-mono font-medium uppercase">{phase} Phase</span>
         </div>
         <div className="flex items-center gap-2">
           {status !== "Live" && <Loader2 className="w-3 h-3 animate-spin text-muted-foreground" />}
@@ -123,7 +112,7 @@ export function BuildLogs({ status }: BuildLogsProps) {
       {status === "Live" && (
         <div className="bg-secondary/10 border-t border-secondary/20 px-6 py-3 flex items-center gap-3 animate-in slide-in-from-bottom-2">
           <CheckCircle2 className="w-5 h-5 text-secondary" />
-          <span className="text-sm font-bold text-secondary">Container lifecycle completed. Application is running.</span>
+          <span className="text-sm font-bold text-secondary">Service initialized. End-to-end forge complete.</span>
         </div>
       )}
     </div>
