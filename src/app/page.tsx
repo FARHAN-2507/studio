@@ -1,3 +1,275 @@
-export default function Home() {
-  return <></>;
+
+"use client";
+
+import React, { useState } from "react";
+import { 
+  Rocket, 
+  Settings2, 
+  Wand2, 
+  Package, 
+  Download, 
+  CloudUpload, 
+  ChevronRight, 
+  Github,
+  Ship,
+  ArrowRight
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { DropZone } from "@/components/dockerforge/DropZone";
+import { AnalysisProgress } from "@/components/dockerforge/AnalysisProgress";
+import { TechStackCard } from "@/components/dockerforge/TechStackCard";
+import { EditorView } from "@/components/dockerforge/EditorView";
+import { BuildLogs } from "@/components/dockerforge/BuildLogs";
+import { useToast } from "@/hooks/use-toast";
+
+import { analyzeProjectTechStack, AnalyzeProjectTechStackOutput } from "@/ai/flows/analyze-project-tech-stack-flow";
+import { generateOptimizedDockerConfigs } from "@/ai/flows/generate-optimized-docker-configs";
+
+type Step = "UPLOAD" | "ANALYZING" | "PREVIEW" | "BUILDING" | "DONE";
+
+export default function DockerForgePage() {
+  const [step, setStep] = useState<Step>("UPLOAD");
+  const [analysisData, setAnalysisData] = useState<AnalyzeProjectTechStackOutput | null>(null);
+  const [dockerConfig, setDockerConfig] = useState<{ dockerfile: string; dockerCompose: string } | null>(null);
+  const { toast } = useToast();
+
+  const handleFileUpload = async (file: File) => {
+    setStep("ANALYZING");
+    
+    // Simulate reading ZIP structure (In real app, backend would parse ZIP)
+    // We mock the analysis input based on a generic modern web project
+    try {
+      const data = await analyzeProjectTechStack({
+        projectName: file.name.replace(".zip", ""),
+        packageJsonContent: JSON.stringify({
+          name: "dockerforge-project",
+          dependencies: {
+            "next": "^15.0.0",
+            "react": "^19.0.0",
+            "lucide-react": "latest"
+          }
+        }),
+        envFileContent: "PORT=3000\nDATABASE_URL=postgresql://user:pass@localhost:5432/db"
+      });
+      setAnalysisData(data);
+    } catch (error) {
+      toast({
+        variant: "destructive",
+        title: "Analysis Failed",
+        description: "We couldn't identify the project structure correctly."
+      });
+      setStep("UPLOAD");
+    }
+  };
+
+  const startAnalysisComplete = async () => {
+    if (!analysisData) return;
+
+    try {
+      const config = await generateOptimizedDockerConfigs({
+        techStack: analysisData.framework !== "None detected" ? analysisData.framework : analysisData.language,
+        projectStructure: "A modern Next.js project using Tailwind CSS and Lucide React icons.",
+        databaseUsed: analysisData.database,
+        portHint: analysisData.portHints[0],
+        envFilesDetected: true
+      });
+      setDockerConfig(config);
+      setStep("PREVIEW");
+    } catch (error) {
+      toast({
+        variant: "destructive",
+        title: "Generation Failed",
+        description: "Failed to generate Docker configurations for this stack."
+      });
+    }
+  };
+
+  const handleUpdateConfig = (df: string, dc: string) => {
+    setDockerConfig({ dockerfile: df, dockerCompose: dc });
+    setStep("BUILDING");
+  };
+
+  const handleDownload = () => {
+    toast({
+      title: "Download Started",
+      description: "Preparing your Docker image bundle..."
+    });
+  };
+
+  const handlePush = () => {
+    toast({
+      title: "Push Initialized",
+      description: "Connecting to Docker Hub repository..."
+    });
+  };
+
+  return (
+    <div className="min-h-screen flex flex-col">
+      {/* Header */}
+      <header className="border-b border-white/5 bg-background/50 backdrop-blur-md sticky top-0 z-50">
+        <div className="container mx-auto px-6 h-20 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-primary flex items-center justify-center shadow-lg shadow-primary/20">
+              <Ship className="text-white w-6 h-6" />
+            </div>
+            <span className="text-2xl font-black tracking-tighter font-headline">DOCKER<span className="text-primary">FORGE</span></span>
+          </div>
+          <nav className="hidden md:flex items-center gap-8">
+            <a href="#" className="text-sm font-medium text-muted-foreground hover:text-primary transition-colors">Documentation</a>
+            <a href="#" className="text-sm font-medium text-muted-foreground hover:text-primary transition-colors">Pricing</a>
+            <Button variant="ghost" size="sm" className="gap-2 text-muted-foreground">
+              <Github className="w-4 h-4" />
+              Star on GitHub
+            </Button>
+            <Button className="rounded-full bg-white/5 border border-white/10 hover:bg-white/10 px-6">
+              Sign In
+            </Button>
+          </nav>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="flex-1 container mx-auto px-6 py-12 md:py-20 relative">
+        <div className="max-w-4xl mx-auto space-y-16">
+          
+          {/* Progress Indicator */}
+          <div className="flex items-center justify-center gap-4 max-w-2xl mx-auto">
+            {[
+              { id: "UPLOAD", label: "Upload", icon: CloudUpload },
+              { id: "ANALYZING", label: "Analysis", icon: Wand2 },
+              { id: "PREVIEW", label: "Review", icon: Settings2 },
+              { id: "BUILDING", label: "Forge", icon: Rocket }
+            ].map((s, idx, arr) => {
+              const Icon = s.icon;
+              const isPast = arr.findIndex(i => i.id === step) > idx;
+              const isCurrent = step === s.id;
+              
+              return (
+                <React.Fragment key={s.id}>
+                  <div className="flex flex-col items-center gap-2 relative group">
+                    <div className={`w-12 h-12 rounded-2xl flex items-center justify-center transition-all duration-500 border ${
+                      isCurrent ? "bg-primary text-white border-primary shadow-lg shadow-primary/20 scale-110" : 
+                      isPast ? "bg-secondary/10 text-secondary border-secondary/30" : 
+                      "bg-white/5 text-muted-foreground border-white/10"
+                    }`}>
+                      <Icon className="w-5 h-5" />
+                    </div>
+                    <span className={`text-[10px] font-bold uppercase tracking-widest absolute -bottom-6 whitespace-nowrap ${isCurrent ? "text-primary" : "text-muted-foreground"}`}>
+                      {s.label}
+                    </span>
+                  </div>
+                  {idx < arr.length - 1 && (
+                    <div className={`h-[2px] flex-1 min-w-[30px] rounded-full transition-all duration-700 ${isPast ? "bg-secondary" : "bg-white/5"}`} />
+                  )}
+                </React.Fragment>
+              );
+            })}
+          </div>
+
+          <div className="mt-20">
+            {step === "UPLOAD" && (
+              <div className="animate-in fade-in slide-in-from-bottom-8 duration-700">
+                <div className="text-center mb-16 space-y-4">
+                  <h1 className="text-5xl md:text-7xl font-black font-headline tracking-tight leading-tight">
+                    Forge Production-Ready <br />
+                    <span className="bg-gradient-to-r from-primary via-secondary to-primary animate-gradient bg-clip-text text-transparent">Docker Environments</span>
+                  </h1>
+                  <p className="text-xl text-muted-foreground max-w-2xl mx-auto">
+                    Drop your zipped project and let our AI handle the Dockerization. 
+                    Optimized, multi-stage, and secure by default.
+                  </p>
+                </div>
+                <DropZone onFileSelect={handleFileUpload} />
+              </div>
+            )}
+
+            {step === "ANALYZING" && (
+              <AnalysisProgress onComplete={startAnalysisComplete} />
+            )}
+
+            {step === "PREVIEW" && analysisData && dockerConfig && (
+              <div className="space-y-12">
+                <TechStackCard data={analysisData} />
+                <EditorView 
+                  dockerfile={dockerConfig.dockerfile} 
+                  dockerCompose={dockerConfig.dockerCompose} 
+                  onUpdate={handleUpdateConfig}
+                />
+              </div>
+            )}
+
+            {step === "BUILDING" && (
+              <div className="space-y-8 animate-in fade-in zoom-in duration-700">
+                <div className="flex items-center justify-between">
+                  <div className="space-y-2">
+                    <h2 className="text-3xl font-bold font-headline">Forging Container Image</h2>
+                    <p className="text-muted-foreground">Streaming real-time build logs from the build daemon.</p>
+                  </div>
+                  <div className="flex gap-4">
+                    <Button variant="outline" className="rounded-xl border-white/10 hover:bg-white/5 gap-2" onClick={handleDownload}>
+                      <Download className="w-4 h-4" />
+                      Download .tar
+                    </Button>
+                    <Button className="bg-secondary text-black hover:bg-secondary/90 rounded-xl gap-2 font-bold" onClick={handlePush}>
+                      <Package className="w-4 h-4" />
+                      Push to Registry
+                    </Button>
+                  </div>
+                </div>
+                <BuildLogs />
+                
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pt-8">
+                  <div className="glass-card p-6 rounded-2xl border border-white/10 space-y-3">
+                    <div className="w-10 h-10 rounded-xl bg-primary/10 border border-primary/30 flex items-center justify-center">
+                      <Box className="w-5 h-5 text-primary" />
+                    </div>
+                    <h4 className="font-bold">Image Info</h4>
+                    <p className="text-xs text-muted-foreground leading-relaxed">
+                      Tag: <span className="text-foreground">dockerforge:latest</span><br />
+                      OS: <span className="text-foreground">Alpine Linux 3.19</span><br />
+                      Architecture: <span className="text-foreground">linux/amd64</span>
+                    </p>
+                  </div>
+                  <div className="glass-card p-6 rounded-2xl border border-white/10 space-y-3">
+                    <div className="w-10 h-10 rounded-xl bg-secondary/10 border border-secondary/30 flex items-center justify-center">
+                      <Layers className="w-5 h-5 text-secondary" />
+                    </div>
+                    <h4 className="font-bold">Optimization</h4>
+                    <p className="text-xs text-muted-foreground leading-relaxed">
+                      Layers: <span className="text-foreground">12 stages</span><br />
+                      Caching: <span className="text-foreground">Enabled</span><br />
+                      Security: <span className="text-foreground">User-non-root</span>
+                    </p>
+                  </div>
+                  <div className="glass-card p-6 rounded-2xl border border-white/10 space-y-3">
+                    <div className="w-10 h-10 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center">
+                      <Rocket className="w-5 h-5 text-muted-foreground" />
+                    </div>
+                    <h4 className="font-bold">Next Steps</h4>
+                    <Button variant="link" className="p-0 h-auto text-xs text-primary hover:underline group">
+                      Deploy to Cloud
+                      <ArrowRight className="w-3 h-3 ml-1 group-hover:translate-x-1 transition-transform" />
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </main>
+
+      {/* Footer */}
+      <footer className="border-t border-white/5 py-12 bg-background">
+        <div className="container mx-auto px-6 text-center space-y-4">
+          <div className="flex items-center justify-center gap-2 mb-4 opacity-50 grayscale hover:grayscale-0 transition-all">
+            <span className="text-xs font-mono uppercase tracking-widest">Powered by</span>
+            <span className="font-bold">Gemini AI</span>
+            <span className="mx-2">•</span>
+            <span className="font-bold">Docker Engine</span>
+          </div>
+          <p className="text-sm text-muted-foreground">&copy; 2024 DockerForge. Professional developer tooling.</p>
+        </div>
+      </footer>
+    </div>
+  );
 }

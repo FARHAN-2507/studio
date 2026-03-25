@@ -1,3 +1,16 @@
 {
-  "placeholderImages": []
+  "placeholderImages": [
+    {
+      "id": "hero-docker",
+      "description": "Abstract container technology representation",
+      "imageUrl": "https://picsum.photos/seed/docker1/1200/800",
+      "imageHint": "container technology"
+    },
+    {
+      "id": "tech-stack",
+      "description": "Various programming language logos abstract",
+      "imageUrl": "https://picsum.photos/seed/tech2/600/400",
+      "imageHint": "programming languages"
+    }
+  ]
 }
