@@ -145,9 +145,14 @@ export default function DockerForgePage() {
       
     } catch (error: any) {
       console.error("Forge Error:", error);
-      const errorMessage = error.message?.includes('503') || error.message?.includes('UNAVAILABLE') 
-        ? "AI servers are currently at capacity. Retrying... If it fails again, please wait a minute."
-        : "Something went wrong during the analysis.";
+      const errorMsg = error.message || '';
+      const isQuotaError = errorMsg.includes('429') || errorMsg.includes('RESOURCE_EXHAUSTED');
+      
+      const errorMessage = isQuotaError
+        ? "AI Quota exceeded. Our free-tier model is at capacity. Please try again in a few minutes."
+        : (errorMsg.includes('503') || errorMsg.includes('UNAVAILABLE'))
+          ? "AI servers are currently at capacity. Retrying... If it fails again, please wait a minute."
+          : "Something went wrong during the analysis.";
       
       setError(errorMessage);
       toast({ variant: "destructive", title: "Forge Error", description: errorMessage });
@@ -167,7 +172,6 @@ export default function DockerForgePage() {
   const handleUpdateConfigWithCreds = async () => {
     if (!tempConfig || !user || !db || !projectId) return;
     
-    // Basic validation
     if (!dockerUser.trim() || !dockerPass.trim()) {
       toast({ 
         variant: "destructive", 

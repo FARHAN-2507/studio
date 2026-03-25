@@ -1,7 +1,8 @@
+
 "use client";
 
 import React, { useEffect, useState, useRef } from "react";
-import { Terminal, Shield, CheckCircle2, Loader2, Cloud, Play, Key } from "lucide-react";
+import { Terminal, CheckCircle2, Loader2, Cloud, Key } from "lucide-react";
 import { ScrollArea } from "@/components/ui/scroll-area";
 
 const mockBuildLogs = [
@@ -21,14 +22,7 @@ const mockPushLogs = [
   "Pushing layer 4f0c8... [OK]",
   "Pushing layer 3286f... [OK]",
   "Pushed successfully to docker.io/registry/project:latest",
-];
-
-const mockRunLogs = [
-  "Starting container orchestration...",
-  "Container ID: 7a82bc9102",
-  "Health check passed: /health [OK]",
-  "Exposing port 3000 -> 80",
-  "Deployment complete: Service is Live",
+  "Registry verification complete.",
 ];
 
 interface BuildLogsProps {
@@ -38,7 +32,7 @@ interface BuildLogsProps {
 
 export function BuildLogs({ status, username }: BuildLogsProps) {
   const [logs, setLogs] = useState<string[]>([]);
-  const [phase, setPhase] = useState<"BUILD" | "LOGIN" | "PUSH" | "RUN">("BUILD");
+  const [phase, setPhase] = useState<"BUILD" | "LOGIN" | "PUSH">("BUILD");
   const [currentIndex, setCurrentIndex] = useState(0);
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -52,7 +46,6 @@ export function BuildLogs({ status, username }: BuildLogsProps) {
     let currentPhaseLogs = mockBuildLogs;
     if (phase === "LOGIN") currentPhaseLogs = loginLogs;
     if (phase === "PUSH") currentPhaseLogs = mockPushLogs;
-    if (phase === "RUN") currentPhaseLogs = mockRunLogs;
 
     if (currentIndex < currentPhaseLogs.length) {
       const timer = setTimeout(() => {
@@ -65,8 +58,6 @@ export function BuildLogs({ status, username }: BuildLogsProps) {
         setTimeout(() => { setPhase("LOGIN"); setCurrentIndex(0); }, 1000);
       } else if (phase === "LOGIN") {
         setTimeout(() => { setPhase("PUSH"); setCurrentIndex(0); }, 1000);
-      } else if (phase === "PUSH") {
-        setTimeout(() => { setPhase("RUN"); setCurrentIndex(0); }, 1000);
       }
     }
   }, [currentIndex, phase, username]);
@@ -80,8 +71,7 @@ export function BuildLogs({ status, username }: BuildLogsProps) {
   const getPhaseIcon = () => {
     if (phase === "BUILD") return <Terminal className="w-4 h-4 text-primary" />;
     if (phase === "LOGIN") return <Key className="w-4 h-4 text-yellow-400" />;
-    if (phase === "PUSH") return <Cloud className="w-4 h-4 text-blue-400" />;
-    return <Play className="w-4 h-4 text-secondary" />;
+    return <Cloud className="w-4 h-4 text-blue-400" />;
   };
 
   return (
@@ -112,7 +102,7 @@ export function BuildLogs({ status, username }: BuildLogsProps) {
       {status === "Live" && (
         <div className="bg-secondary/10 border-t border-secondary/20 px-6 py-3 flex items-center gap-3 animate-in slide-in-from-bottom-2">
           <CheckCircle2 className="w-5 h-5 text-secondary" />
-          <span className="text-sm font-bold text-secondary">Service initialized. End-to-end forge complete.</span>
+          <span className="text-sm font-bold text-secondary">Forge Complete. Image pushed to registry.</span>
         </div>
       )}
     </div>

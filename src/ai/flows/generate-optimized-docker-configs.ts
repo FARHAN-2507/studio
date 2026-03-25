@@ -35,16 +35,20 @@ Structure: {{{projectStructure}}}
 Output only a JSON object with dockerfileContent and dockerComposeContent. Ensure the Dockerfile uses multi-stage builds for production optimization.`,
 });
 
-async function withRetry<T>(fn: () => Promise<T>, retries = 3, delay = 1000): Promise<T> {
+async function withRetry<T>(fn: () => Promise<T>, retries = 3, delay = 2000): Promise<T> {
   try {
     return await fn();
   } catch (error: any) {
-    const isRetryable = error.message?.includes('503') || 
-                        error.message?.includes('UNAVAILABLE') || 
-                        error.status === 503;
+    const errorMsg = error.message || '';
+    const isRetryable = errorMsg.includes('503') || 
+                        errorMsg.includes('UNAVAILABLE') || 
+                        errorMsg.includes('429') || 
+                        errorMsg.includes('RESOURCE_EXHAUSTED') ||
+                        error.status === 503 ||
+                        error.status === 429;
     
     if (retries > 0 && isRetryable) {
-      console.warn(`AI service unavailable, retrying in ${delay}ms... (${retries} attempts left)`);
+      console.warn(`AI service busy or quota hit, retrying in ${delay}ms... (${retries} attempts left)`);
       await new Promise(resolve => setTimeout(resolve, delay));
       return withRetry(fn, retries - 1, delay * 2);
     }
