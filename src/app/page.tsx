@@ -50,11 +50,11 @@ export default function DockerForgePage() {
     setStep("ANALYZING");
     
     try {
-      // Simulate reading project metadata
+      const projectName = file.name.replace(".zip", "");
       const analysis = await analyzeProjectTechStack({
-        projectName: file.name.replace(".zip", ""),
+        projectName,
         packageJsonContent: JSON.stringify({
-          name: file.name.replace(".zip", ""),
+          name: projectName,
           version: "1.0.0",
           dependencies: {
             "next": "latest",
@@ -73,7 +73,6 @@ export default function DockerForgePage() {
 
       setAnalysisData(analysis);
       
-      // Automatically trigger configuration generation
       const configResponse = await generateOptimizedDockerConfigs({
         techStack: analysis.framework !== "None detected" ? analysis.framework : analysis.language,
         projectStructure: `A professional ${analysis.framework || analysis.language} project with standard structure.`,
@@ -123,9 +122,23 @@ export default function DockerForgePage() {
   };
 
   const handleDownload = () => {
+    if (!dockerConfig) return;
+
+    // Simulate downloading a .tar bundle by creating a text blob of the configs
+    const combinedContent = `### Dockerfile ###\n\n${dockerConfig.dockerfile}\n\n### docker-compose.yml ###\n\n${dockerConfig.dockerCompose}`;
+    const blob = new Blob([combinedContent], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'docker-forge-bundle.txt';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+
     toast({
       title: "Download Started",
-      description: "Preparing your Docker image bundle..."
+      description: "Your Docker configuration bundle has been downloaded."
     });
   };
 
@@ -138,7 +151,6 @@ export default function DockerForgePage() {
 
   return (
     <div className="min-h-screen flex flex-col">
-      {/* Header */}
       <header className="border-b border-white/5 bg-background/50 backdrop-blur-md sticky top-0 z-50">
         <div className="container mx-auto px-6 h-20 flex items-center justify-between">
           <Link href="/" className="flex items-center gap-3">
@@ -165,11 +177,9 @@ export default function DockerForgePage() {
         </div>
       </header>
 
-      {/* Main Content */}
       <main className="flex-1 container mx-auto px-6 py-12 md:py-20 relative">
         <div className="max-w-4xl mx-auto space-y-16">
           
-          {/* Progress Indicator */}
           <div className="flex items-center justify-center gap-4 max-w-2xl mx-auto">
             {[
               { id: "UPLOAD", label: "Upload", icon: CloudUpload },
@@ -276,7 +286,7 @@ export default function DockerForgePage() {
                   <div className="flex gap-4">
                     <Button variant="outline" className="rounded-xl border-white/10 hover:bg-white/5 gap-2" onClick={handleDownload}>
                       <Download className="w-4 h-4" />
-                      Download .tar
+                      Download Bundle
                     </Button>
                     <Button className="bg-secondary text-black hover:bg-secondary/90 rounded-xl gap-2 font-bold" onClick={handlePush}>
                       <Package className="w-4 h-4" />
@@ -326,7 +336,6 @@ export default function DockerForgePage() {
         </div>
       </main>
 
-      {/* Footer */}
       <footer className="border-t border-white/5 py-12 bg-background">
         <div className="container mx-auto px-6 text-center space-y-4">
           <div className="flex items-center justify-center gap-2 mb-4 opacity-50 grayscale hover:grayscale-0 transition-all">
