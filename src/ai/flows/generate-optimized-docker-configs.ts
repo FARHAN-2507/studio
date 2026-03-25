@@ -24,18 +24,37 @@ const generateDockerConfigsPrompt = ai.definePrompt({
   name: 'generateDockerConfigsPrompt',
   input: {schema: GenerateOptimizedDockerConfigsInputSchema},
   output: {schema: GenerateOptimizedDockerConfigsOutputSchema},
-  prompt: `You are an expert in Docker. Generate optimized configurations.
+  prompt: `You are an expert in Docker and infrastructure engineering. Generate optimized configurations for the following project.
 
 Tech Stack: {{{techStack}}}
 {{#if databaseUsed}}Database: {{{databaseUsed}}}{{/if}}
 {{#if portHint}}Port: {{{portHint}}}{{/if}}
 Structure: {{{projectStructure}}}
 
-Output only a JSON object with dockerfileContent and dockerComposeContent.`,
+Output only a JSON object with dockerfileContent and dockerComposeContent. Ensure the Dockerfile uses multi-stage builds for production optimization.`,
 });
 
+async function withRetry<T>(fn: () => Promise<T>, retries = 3, delay = 1000): Promise<T> {
+  try {
+    return await fn();
+  } catch (error: any) {
+    const isRetryable = error.message?.includes('503') || 
+                        error.message?.includes('UNAVAILABLE') || 
+                        error.status === 503;
+    
+    if (retries > 0 && isRetryable) {
+      console.warn(`AI service unavailable, retrying in ${delay}ms... (${retries} attempts left)`);
+      await new Promise(resolve => setTimeout(resolve, delay));
+      return withRetry(fn, retries - 1, delay * 2);
+    }
+    throw error;
+  }
+}
+
 export async function generateOptimizedDockerConfigs(input: GenerateOptimizedDockerConfigsInput): Promise<GenerateOptimizedDockerConfigsOutput> {
-  const {output} = await generateDockerConfigsPrompt(input);
-  if (!output) throw new Error('Generation failed.');
-  return output;
+  return withRetry(async () => {
+    const {output} = await generateDockerConfigsPrompt(input);
+    if (!output) throw new Error('Generation failed: No output generated.');
+    return output;
+  });
 }

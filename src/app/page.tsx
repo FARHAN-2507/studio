@@ -1,21 +1,19 @@
 "use client";
 
-import React, { useState, useCallback, useEffect } from "react";
+import React, { useState, useCallback } from "react";
 import Link from "next/link";
 import { 
   Rocket, 
   Settings2, 
   Wand2, 
-  Download, 
   CloudUpload, 
   Ship,
-  Box,
-  Layers,
   Lock,
   ExternalLink,
   Globe,
   User as UserIcon,
-  Key
+  Key,
+  AlertCircle
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -37,6 +35,7 @@ import {
   DialogDescription,
   DialogFooter
 } from "@/components/ui/dialog";
+import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
 
 import { analyzeProjectTechStack, AnalyzeProjectTechStackOutput } from "@/ai/flows/analyze-project-tech-stack-flow";
 import { generateOptimizedDockerConfigs } from "@/ai/flows/generate-optimized-docker-configs";
@@ -51,6 +50,7 @@ export default function DockerForgePage() {
   const [analysisData, setAnalysisData] = useState<AnalyzeProjectTechStackOutput | null>(null);
   const [dockerConfig, setDockerConfig] = useState<{ dockerfile: string; dockerCompose: string } | null>(null);
   const [deployedUrl, setDeployedUrl] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const { toast } = useToast();
 
   // Docker Hub Credential State
@@ -69,6 +69,7 @@ export default function DockerForgePage() {
     }
 
     setStep("ANALYZING");
+    setError(null);
     
     try {
       const projectName = file.name.replace(".zip", "");
@@ -154,9 +155,14 @@ export default function DockerForgePage() {
         }));
       });
       
-    } catch (error) {
-      console.error("Analysis Error:", error);
-      toast({ variant: "destructive", title: "Forge Error", description: "Something went wrong during the analysis." });
+    } catch (error: any) {
+      console.error("Forge Error:", error);
+      const errorMessage = error.message?.includes('503') || error.message?.includes('UNAVAILABLE') 
+        ? "AI servers are currently at capacity. Please try again in a moment."
+        : "Something went wrong during the analysis.";
+      
+      setError(errorMessage);
+      toast({ variant: "destructive", title: "Forge Error", description: errorMessage });
       setStep("UPLOAD");
     }
   };
@@ -280,6 +286,14 @@ export default function DockerForgePage() {
           </div>
 
           <div className="mt-20">
+            {error && (
+              <Alert variant="destructive" className="mb-8 glass-card border-destructive/20 bg-destructive/5 rounded-2xl">
+                <AlertCircle className="h-4 w-4" />
+                <AlertTitle>System Overload</AlertTitle>
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            )}
+
             {step === "UPLOAD" && (
               <div className="animate-in fade-in slide-in-from-bottom-8 duration-700">
                 <div className="text-center mb-16 space-y-4">
@@ -366,7 +380,7 @@ export default function DockerForgePage() {
               <Label htmlFor="docker-pass">Password / Access Token</Label>
               <div className="relative">
                 <Key className="absolute left-3 top-3 w-4 h-4 text-muted-foreground" />
-                <Input id="docker-pass" type="password" placeholder="••••••••" className="pl-10 h-11 bg-white/5 border-white/10" value={dockerPass} onChange={e => setDockerPass(e.target.value)} />
+                <Input id="docker-pass" type="password" placeholder="••••••••" className="pl-10 h-11 bg-white/5 border-white/10" value={dockerUser} onChange={e => setDockerPass(e.target.value)} />
               </div>
             </div>
           </div>

@@ -27,7 +27,7 @@ const analyzeProjectTechStackPrompt = ai.definePrompt({
   name: 'analyzeProjectTechStackPrompt',
   input: {schema: AnalyzeProjectTechStackInputSchema},
   output: {schema: AnalyzeProjectTechStackOutputSchema},
-  prompt: `You are an expert software architect. Analyze the project details.
+  prompt: `You are an expert software architect. Analyze the project details provided.
 
 Project Name: {{{projectName}}}
 
@@ -54,8 +54,27 @@ Identify:
 - Summary`,
 });
 
+async function withRetry<T>(fn: () => Promise<T>, retries = 3, delay = 1000): Promise<T> {
+  try {
+    return await fn();
+  } catch (error: any) {
+    const isRetryable = error.message?.includes('503') || 
+                        error.message?.includes('UNAVAILABLE') || 
+                        error.status === 503;
+    
+    if (retries > 0 && isRetryable) {
+      console.warn(`AI service unavailable, retrying in ${delay}ms... (${retries} attempts left)`);
+      await new Promise(resolve => setTimeout(resolve, delay));
+      return withRetry(fn, retries - 1, delay * 2);
+    }
+    throw error;
+  }
+}
+
 export async function analyzeProjectTechStack(input: AnalyzeProjectTechStackInput): Promise<AnalyzeProjectTechStackOutput> {
-  const {output} = await analyzeProjectTechStackPrompt(input);
-  if (!output) throw new Error('Analysis failed.');
-  return output;
+  return withRetry(async () => {
+    const {output} = await analyzeProjectTechStackPrompt(input);
+    if (!output) throw new Error('Analysis failed: No output generated.');
+    return output;
+  });
 }
