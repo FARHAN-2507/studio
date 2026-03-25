@@ -1,7 +1,7 @@
-
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
 import { 
   Rocket, 
   Settings2, 
@@ -14,7 +14,8 @@ import {
   ArrowRight,
   Box,
   Layers,
-  Lock
+  Lock,
+  ChevronRight
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DropZone } from "@/components/dockerforge/DropZone";
@@ -23,7 +24,6 @@ import { TechStackCard } from "@/components/dockerforge/TechStackCard";
 import { EditorView } from "@/components/dockerforge/EditorView";
 import { BuildLogs } from "@/components/dockerforge/BuildLogs";
 import { useToast } from "@/hooks/use-toast";
-import { AuthModal } from "@/components/auth/AuthModal";
 import { UserMenu } from "@/components/auth/UserMenu";
 import { useUser } from "@/firebase";
 
@@ -33,16 +33,18 @@ import { generateOptimizedDockerConfigs } from "@/ai/flows/generate-optimized-do
 type Step = "UPLOAD" | "ANALYZING" | "PREVIEW" | "BUILDING" | "DONE";
 
 export default function DockerForgePage() {
-  const { user } = useUser();
+  const { user, isUserLoading } = useUser();
   const [step, setStep] = useState<Step>("UPLOAD");
-  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [analysisData, setAnalysisData] = useState<AnalyzeProjectTechStackOutput | null>(null);
   const [dockerConfig, setDockerConfig] = useState<{ dockerfile: string; dockerCompose: string } | null>(null);
   const { toast } = useToast();
 
   const handleFileUpload = async (file: File) => {
     if (!user) {
-      setIsAuthModalOpen(true);
+      toast({
+        title: "Sign in required",
+        description: "Please log in to start forging project configurations."
+      });
       return;
     }
 
@@ -95,10 +97,7 @@ export default function DockerForgePage() {
   };
 
   const handleUpdateConfig = (df: string, dc: string) => {
-    if (!user) {
-      setIsAuthModalOpen(true);
-      return;
-    }
+    if (!user) return;
     setDockerConfig({ dockerfile: df, dockerCompose: dc });
     setStep("BUILDING");
   };
@@ -119,17 +118,15 @@ export default function DockerForgePage() {
 
   return (
     <div className="min-h-screen flex flex-col">
-      <AuthModal isOpen={isAuthModalOpen} onOpenChange={setIsAuthModalOpen} />
-
       {/* Header */}
       <header className="border-b border-white/5 bg-background/50 backdrop-blur-md sticky top-0 z-50">
         <div className="container mx-auto px-6 h-20 flex items-center justify-between">
-          <div className="flex items-center gap-3">
+          <Link href="/" className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-primary flex items-center justify-center shadow-lg shadow-primary/20">
               <Ship className="text-white w-6 h-6" />
             </div>
-            <span className="text-2xl font-black tracking-tighter font-headline">DOCKER<span className="text-primary">FORGE</span></span>
-          </div>
+            <span className="text-2xl font-black tracking-tighter font-headline uppercase">Docker<span className="text-primary">Forge</span></span>
+          </Link>
           <nav className="hidden md:flex items-center gap-8">
             <a href="#" className="text-sm font-medium text-muted-foreground hover:text-primary transition-colors">Documentation</a>
             <Button variant="ghost" size="sm" className="gap-2 text-muted-foreground">
@@ -140,12 +137,13 @@ export default function DockerForgePage() {
             {user ? (
               <UserMenu />
             ) : (
-              <Button 
-                onClick={() => setIsAuthModalOpen(true)}
-                className="rounded-full bg-white/5 border border-white/10 hover:bg-white/10 px-6"
-              >
-                Sign In
-              </Button>
+              <Link href="/auth">
+                <Button 
+                  className="rounded-full bg-white/5 border border-white/10 hover:bg-white/10 px-6"
+                >
+                  Sign In
+                </Button>
+              </Link>
             )}
           </nav>
         </div>
@@ -193,24 +191,42 @@ export default function DockerForgePage() {
             {step === "UPLOAD" && (
               <div className="animate-in fade-in slide-in-from-bottom-8 duration-700">
                 <div className="text-center mb-16 space-y-4">
-                  <h1 className="text-5xl md:text-7xl font-black font-headline tracking-tight leading-tight">
-                    Forge Production-Ready <br />
-                    <span className="bg-gradient-to-r from-primary via-secondary to-primary animate-gradient bg-clip-text text-transparent">Docker Environments</span>
+                  <h1 className="text-5xl md:text-7xl font-black font-headline tracking-tight leading-tight uppercase">
+                    Forge Production <br />
+                    <span className="bg-gradient-to-r from-primary via-secondary to-primary animate-gradient bg-clip-text text-transparent">Docker Images</span>
                   </h1>
                   <p className="text-xl text-muted-foreground max-w-2xl mx-auto">
                     {user 
                       ? "Drop your zipped project and let our AI handle the Dockerization." 
-                      : "Sign in to drop your project and let our AI handle the Dockerization."}
+                      : "The smartest way to containerize your applications. Sign in to start forging."}
                   </p>
+                  
+                  {!user && !isUserLoading && (
+                    <div className="pt-8">
+                      <Link href="/auth">
+                        <Button size="lg" className="rounded-full px-8 gap-2 font-bold group">
+                          Start Forging Free
+                          <ChevronRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
+                        </Button>
+                      </Link>
+                    </div>
+                  )}
                 </div>
                 
                 <div className="relative">
                   {!user && (
                     <div className="absolute inset-0 z-10 bg-background/10 backdrop-blur-[2px] rounded-3xl flex items-center justify-center">
-                      <div className="glass-card p-6 rounded-2xl border border-white/10 flex flex-col items-center gap-4 animate-in zoom-in duration-300">
-                        <Lock className="w-8 h-8 text-primary" />
-                        <p className="font-bold text-center">Sign in to Upload Projects</p>
-                        <Button size="sm" onClick={() => setIsAuthModalOpen(true)}>Get Started</Button>
+                      <div className="glass-card p-8 rounded-3xl border border-white/10 flex flex-col items-center gap-4 animate-in zoom-in duration-300 shadow-2xl">
+                        <div className="w-12 h-12 rounded-full bg-primary/20 flex items-center justify-center mb-2">
+                          <Lock className="w-6 h-6 text-primary" />
+                        </div>
+                        <h3 className="text-xl font-bold text-center">Authentication Required</h3>
+                        <p className="text-muted-foreground text-center max-w-[250px]">
+                          Please sign in to upload and analyze your projects.
+                        </p>
+                        <Link href="/auth">
+                          <Button className="rounded-xl px-8 mt-2">Sign In to Continue</Button>
+                        </Link>
                       </div>
                     </div>
                   )}
