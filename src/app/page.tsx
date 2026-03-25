@@ -1,3 +1,4 @@
+
 "use client";
 
 import React, { useState } from "react";
@@ -128,7 +129,7 @@ export default function DockerForgePage() {
             <span className="text-2xl font-black tracking-tighter font-headline uppercase">Docker<span className="text-primary">Forge</span></span>
           </Link>
           <nav className="hidden md:flex items-center gap-8">
-            <a href="#" className="text-sm font-medium text-muted-foreground hover:text-primary transition-colors">Documentation</a>
+            <Link href="/documentation" className="text-sm font-medium text-muted-foreground hover:text-primary transition-colors">Documentation</Link>
             <Button variant="ghost" size="sm" className="gap-2 text-muted-foreground">
               <Github className="w-4 h-4" />
               Star
