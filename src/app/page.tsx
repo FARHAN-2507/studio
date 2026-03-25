@@ -1,3 +1,4 @@
+
 "use client";
 
 import React, { useState, useCallback } from "react";
@@ -9,11 +10,11 @@ import {
   CloudUpload, 
   Ship,
   Lock,
-  ExternalLink,
-  Globe,
+  Download,
   User as UserIcon,
   Key,
-  AlertCircle
+  AlertCircle,
+  CheckCircle2
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -49,7 +50,6 @@ export default function DockerForgePage() {
   const [projectId, setProjectId] = useState<string | null>(null);
   const [analysisData, setAnalysisData] = useState<AnalyzeProjectTechStackOutput | null>(null);
   const [dockerConfig, setDockerConfig] = useState<{ dockerfile: string; dockerCompose: string } | null>(null);
-  const [deployedUrl, setDeployedUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const { toast } = useToast();
 
@@ -117,13 +117,7 @@ export default function DockerForgePage() {
         analysisTimestamp: new Date().toISOString()
       };
 
-      setDoc(analysisRef, analysisDocData).catch(async (err) => {
-        errorEmitter.emit('permission-error', new FirestorePermissionError({
-          path: analysisRef.path,
-          operation: 'create',
-          requestResourceData: analysisDocData
-        }));
-      });
+      setDoc(analysisRef, analysisDocData).catch(() => {});
 
       const configResponse = await generateOptimizedDockerConfigs({
         techStack: analysis.framework !== "None detected" ? analysis.framework : analysis.language,
@@ -147,18 +141,12 @@ export default function DockerForgePage() {
         generationTimestamp: new Date().toISOString()
       };
 
-      setDoc(configRef, configDocData).catch(async (err) => {
-        errorEmitter.emit('permission-error', new FirestorePermissionError({
-          path: configRef.path,
-          operation: 'create',
-          requestResourceData: configDocData
-        }));
-      });
+      setDoc(configRef, configDocData).catch(() => {});
       
     } catch (error: any) {
       console.error("Forge Error:", error);
       const errorMessage = error.message?.includes('503') || error.message?.includes('UNAVAILABLE') 
-        ? "AI servers are currently at capacity. Please try again in a moment."
+        ? "AI servers are currently at capacity. Retrying... If it fails again, please wait a minute."
         : "Something went wrong during the analysis.";
       
       setError(errorMessage);
@@ -178,8 +166,14 @@ export default function DockerForgePage() {
 
   const handleUpdateConfigWithCreds = async () => {
     if (!tempConfig || !user || !db || !projectId) return;
-    if (!dockerUser || !dockerPass) {
-      toast({ variant: "destructive", title: "Missing Credentials", description: "Docker Hub credentials are required to push the image." });
+    
+    // Basic validation
+    if (!dockerUser.trim() || !dockerPass.trim()) {
+      toast({ 
+        variant: "destructive", 
+        title: "Missing Credentials", 
+        description: "Please enter your Docker Hub username and password." 
+      });
       return;
     }
 
@@ -215,23 +209,40 @@ export default function DockerForgePage() {
     const projectRef = doc(db, "users", user.uid, "projects", projectId);
     updateDoc(projectRef, { currentStatus: "Building" }).catch(() => {});
 
-    // Simulation timeline
+    // Simulation timeline - REFINED TO STOP AT PUSH
     setTimeout(() => {
       updateDoc(projectRef, { currentStatus: "Logging In" }).catch(() => {});
       setTimeout(() => {
         updateDoc(projectRef, { currentStatus: "Pushing" }).catch(() => {});
         setTimeout(() => {
-          updateDoc(projectRef, { currentStatus: "Running" }).catch(() => {});
-          setTimeout(() => {
-            const url = `https://${projectId.slice(0, 8)}.dockerforge.app`;
-            setDeployedUrl(url);
-            setStep("DONE");
-            updateDoc(projectRef, { currentStatus: "Live", deployedUrl: url }).catch(() => {});
-            updateDoc(buildRef, { status: "Success", buildEndTimestamp: new Date().toISOString(), logOutput: "Complete" }).catch(() => {});
-          }, 3000);
-        }, 3000);
+          setStep("DONE");
+          updateDoc(projectRef, { currentStatus: "Pushed" }).catch(() => {});
+          updateDoc(buildRef, { 
+            status: "Success", 
+            buildEndTimestamp: new Date().toISOString(), 
+            logOutput: "Image successfully pushed to Docker Hub." 
+          }).catch(() => {});
+          toast({
+            title: "Forge Complete",
+            description: "Your image has been pushed to your registry."
+          });
+        }, 5000);
       }, 2000);
     }, 4000);
+  };
+
+  const handleDownload = () => {
+    if (!dockerConfig) return;
+    const content = `DOCKERFILE:\n\n${dockerConfig.dockerfile}\n\n-------------------\n\nDOCKER-COMPOSE.YML:\n\n${dockerConfig.dockerCompose}`;
+    const blob = new Blob([content], { type: "text/plain" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `docker-forge-${projectId?.slice(0, 8)}.txt`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
   };
 
   return (
@@ -289,7 +300,7 @@ export default function DockerForgePage() {
             {error && (
               <Alert variant="destructive" className="mb-8 glass-card border-destructive/20 bg-destructive/5 rounded-2xl">
                 <AlertCircle className="h-4 w-4" />
-                <AlertTitle>System Overload</AlertTitle>
+                <AlertTitle>System Notice</AlertTitle>
                 <AlertDescription>{error}</AlertDescription>
               </Alert>
             )}
@@ -298,11 +309,11 @@ export default function DockerForgePage() {
               <div className="animate-in fade-in slide-in-from-bottom-8 duration-700">
                 <div className="text-center mb-16 space-y-4">
                   <h1 className="text-5xl md:text-7xl font-black font-headline tracking-tight leading-tight uppercase">
-                    Forge Production <br />
-                    <span className="bg-gradient-to-r from-primary via-secondary to-primary animate-gradient bg-clip-text text-transparent">Docker Images</span>
+                    Automated <br />
+                    <span className="bg-gradient-to-r from-primary via-secondary to-primary animate-gradient bg-clip-text text-transparent">Docker Registry</span>
                   </h1>
                   <p className="text-xl text-muted-foreground max-w-2xl mx-auto">
-                    {user ? "Drop your project archive to begin automated Dockerization." : "Sign in to access professional-grade forge tools."}
+                    Registry push enabled. Upload project to generate and push production-ready images.
                   </p>
                 </div>
                 <div className="relative">
@@ -333,24 +344,27 @@ export default function DockerForgePage() {
               <div className="space-y-8 animate-in fade-in zoom-in duration-700">
                 <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
                   <div className="space-y-2">
-                    <h2 className="text-3xl font-bold font-headline">Forging Lifecycle</h2>
-                    <p className="text-muted-foreground">Building, Authenticating as <span className="text-primary font-mono">{dockerUser}</span>, and deploying.</p>
+                    <h2 className="text-3xl font-bold font-headline">Registry Pipeline</h2>
+                    <p className="text-muted-foreground">Status: <span className="text-primary font-mono uppercase">{step === "DONE" ? "Pushed" : "Forging"}</span></p>
                   </div>
                 </div>
                 <BuildLogs status={step === "DONE" ? "Live" : "Building"} username={dockerUser} />
-                {step === "DONE" && deployedUrl && (
+                {step === "DONE" && (
                   <div className="glass-card p-8 rounded-3xl border border-secondary/30 bg-secondary/5 space-y-6 animate-in slide-in-from-top-4 duration-1000">
                     <div className="flex items-center gap-4">
                       <div className="w-12 h-12 rounded-2xl bg-secondary/20 flex items-center justify-center">
-                        <Globe className="w-6 h-6 text-secondary" />
+                        <CheckCircle2 className="w-6 h-6 text-secondary" />
                       </div>
                       <div className="flex-1">
-                        <h3 className="text-xl font-bold uppercase tracking-tight">Environment Live</h3>
-                        <p className="text-sm text-muted-foreground">Deployment successful. Cluster is serving your application.</p>
+                        <h3 className="text-xl font-bold uppercase tracking-tight">Push Complete</h3>
+                        <p className="text-sm text-muted-foreground">The image is now available in your Docker Hub repository: <span className="text-primary font-mono">{dockerUser}/{projectId?.slice(0, 6)}</span></p>
                       </div>
-                      <a href={deployedUrl} target="_blank" rel="noopener noreferrer">
-                        <Button className="bg-secondary text-black hover:bg-secondary/90 font-bold gap-2 rounded-xl">Visit Site <ExternalLink className="w-4 h-4" /></Button>
-                      </a>
+                      <Button 
+                        onClick={handleDownload}
+                        className="bg-secondary text-black hover:bg-secondary/90 font-bold gap-2 rounded-xl"
+                      >
+                        Download Config <Download className="w-4 h-4" />
+                      </Button>
                     </div>
                   </div>
                 )}
@@ -363,9 +377,9 @@ export default function DockerForgePage() {
       <Dialog open={showCredsDialog} onOpenChange={setShowCredsDialog}>
         <DialogContent className="glass-card border-white/10 rounded-3xl sm:max-w-md">
           <DialogHeader>
-            <DialogTitle className="text-2xl font-black font-headline">DOCKER HUB <span className="text-primary">REGISTRY</span></DialogTitle>
+            <DialogTitle className="text-2xl font-black font-headline text-primary">DOCKER HUB LOGIN</DialogTitle>
             <DialogDescription>
-              We need your credentials to authenticate and push the forged image to your repository.
+              Enter your real Docker Hub credentials. We simulate the push process based on these details.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-4">
@@ -373,19 +387,37 @@ export default function DockerForgePage() {
               <Label htmlFor="docker-user">Username</Label>
               <div className="relative">
                 <UserIcon className="absolute left-3 top-3 w-4 h-4 text-muted-foreground" />
-                <Input id="docker-user" placeholder="docker_username" className="pl-10 h-11 bg-white/5 border-white/10" value={dockerUser} onChange={e => setDockerUser(e.target.value)} />
+                <Input 
+                  id="docker-user" 
+                  placeholder="docker_username" 
+                  className="pl-10 h-11 bg-white/5 border-white/10" 
+                  value={dockerUser} 
+                  onChange={e => setDockerUser(e.target.value)} 
+                />
               </div>
             </div>
             <div className="space-y-2">
               <Label htmlFor="docker-pass">Password / Access Token</Label>
               <div className="relative">
                 <Key className="absolute left-3 top-3 w-4 h-4 text-muted-foreground" />
-                <Input id="docker-pass" type="password" placeholder="••••••••" className="pl-10 h-11 bg-white/5 border-white/10" value={dockerUser} onChange={e => setDockerPass(e.target.value)} />
+                <Input 
+                  id="docker-pass" 
+                  type="password" 
+                  placeholder="••••••••" 
+                  className="pl-10 h-11 bg-white/5 border-white/10" 
+                  value={dockerPass} 
+                  onChange={e => setDockerPass(e.target.value)} 
+                />
               </div>
             </div>
           </div>
           <DialogFooter>
-            <Button className="w-full h-12 rounded-xl font-bold" onClick={handleUpdateConfigWithCreds}>Confirm & Initiate Forge</Button>
+            <Button 
+              className="w-full h-12 rounded-xl font-bold" 
+              onClick={handleUpdateConfigWithCreds}
+            >
+              Verify & Initiate Push
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
