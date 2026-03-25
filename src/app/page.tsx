@@ -50,8 +50,7 @@ export default function DockerForgePage() {
     setStep("ANALYZING");
     
     try {
-      // Simulate reading package.json or other metadata from the zip
-      // In a real app, you'd unzip and read files, here we simulate the detection
+      // Simulate reading project metadata
       const analysis = await analyzeProjectTechStack({
         projectName: file.name.replace(".zip", ""),
         packageJsonContent: JSON.stringify({
@@ -75,7 +74,7 @@ export default function DockerForgePage() {
       setAnalysisData(analysis);
       
       // Automatically trigger configuration generation
-      const config = await generateOptimizedDockerConfigs({
+      const configResponse = await generateOptimizedDockerConfigs({
         techStack: analysis.framework !== "None detected" ? analysis.framework : analysis.language,
         projectStructure: `A professional ${analysis.framework || analysis.language} project with standard structure.`,
         databaseUsed: analysis.database,
@@ -83,7 +82,11 @@ export default function DockerForgePage() {
         envFilesDetected: true
       });
 
-      setDockerConfig(config);
+      setDockerConfig({
+        dockerfile: configResponse.dockerfileContent,
+        dockerCompose: configResponse.dockerComposeContent
+      });
+      
     } catch (error) {
       console.error("Analysis/Generation Error:", error);
       toast({
@@ -96,16 +99,20 @@ export default function DockerForgePage() {
   };
 
   const handleAnalysisStepComplete = useCallback(() => {
-    // If we have the config, move to preview. If not, we wait (the loop in AnalysisProgress will keep calling this or we show a spinner)
     if (dockerConfig) {
       setStep("PREVIEW");
     } else {
-      // If AI is still thinking, we might need a small delay or a check
-      // But usually generateOptimizedDockerConfigs finishes before the 4s progress bar
       toast({
         title: "Thinking...",
         description: "AI is finalizing your optimized Docker configuration."
       });
+      const checkInterval = setInterval(() => {
+        if (dockerConfig) {
+          setStep("PREVIEW");
+          clearInterval(checkInterval);
+        }
+      }, 500);
+      setTimeout(() => clearInterval(checkInterval), 5000);
     }
   }, [dockerConfig, toast]);
 
