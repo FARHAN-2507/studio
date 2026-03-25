@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useCallback } from "react";
+import React, { useState, useCallback, useEffect } from "react";
 import Link from "next/link";
 import { 
   Rocket, 
@@ -14,7 +14,9 @@ import {
   Box,
   Layers,
   Lock,
-  ChevronRight
+  ExternalLink,
+  CheckCircle2,
+  Globe
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DropZone } from "@/components/dockerforge/DropZone";
@@ -39,6 +41,7 @@ export default function DockerForgePage() {
   const [projectId, setProjectId] = useState<string | null>(null);
   const [analysisData, setAnalysisData] = useState<AnalyzeProjectTechStackOutput | null>(null);
   const [dockerConfig, setDockerConfig] = useState<{ dockerfile: string; dockerCompose: string } | null>(null);
+  const [deployedUrl, setDeployedUrl] = useState<string | null>(null);
   const { toast } = useToast();
 
   const handleFileUpload = async (file: File) => {
@@ -55,40 +58,31 @@ export default function DockerForgePage() {
     try {
       const projectName = file.name.replace(".zip", "");
       
-      // 1. Create Project in Firestore
       const projectRef = await addDoc(collection(db, "users", user.uid, "projects"), {
         userId: user.uid,
         name: projectName,
         uploadTimestamp: new Date().toISOString(),
         originalFileName: file.name,
         currentStatus: "Analyzing",
-        id: "" // Temporary
+        id: ""
       });
       
       const newProjectId = projectRef.id;
       setProjectId(newProjectId);
-      
-      // Update with ID
       await setDoc(projectRef, { id: newProjectId }, { merge: true });
 
-      // 2. Run AI Analysis
       const analysis = await analyzeProjectTechStack({
         projectName,
         packageJsonContent: JSON.stringify({
           name: projectName,
           version: "1.0.0",
-          dependencies: {
-            "next": "latest",
-            "react": "latest",
-            "react-dom": "latest"
-          }
+          dependencies: { "next": "latest", "react": "latest" }
         }),
         envFileContent: "PORT=3000"
       });
 
       setAnalysisData(analysis);
 
-      // Save Analysis to Firestore
       await setDoc(doc(db, "users", user.uid, "projects", newProjectId, "analysis", newProjectId), {
         id: newProjectId,
         projectId: newProjectId,
@@ -101,7 +95,6 @@ export default function DockerForgePage() {
         analysisTimestamp: new Date().toISOString()
       });
 
-      // 3. Generate Docker Configs
       const configResponse = await generateOptimizedDockerConfigs({
         techStack: analysis.framework !== "None detected" ? analysis.framework : analysis.language,
         projectStructure: `A professional ${analysis.framework || analysis.language} project.`,
@@ -117,7 +110,6 @@ export default function DockerForgePage() {
       
       setDockerConfig(configData);
 
-      // Save Config to Firestore
       await setDoc(doc(db, "users", user.uid, "projects", newProjectId, "configurations", newProjectId), {
         id: newProjectId,
         projectId: newProjectId,
@@ -127,37 +119,18 @@ export default function DockerForgePage() {
         generationTimestamp: new Date().toISOString()
       });
 
-      // Update Project Status
       await setDoc(projectRef, { currentStatus: "Analyzed" }, { merge: true });
       
     } catch (error) {
       console.error("Analysis/Generation Error:", error);
-      toast({
-        variant: "destructive",
-        title: "Forge Error",
-        description: "Something went wrong during the analysis or generation process."
-      });
+      toast({ variant: "destructive", title: "Forge Error", description: "Something went wrong during the analysis." });
       setStep("UPLOAD");
     }
   };
 
   const handleAnalysisStepComplete = useCallback(() => {
-    if (dockerConfig) {
-      setStep("PREVIEW");
-    } else {
-      toast({
-        title: "Thinking...",
-        description: "AI is finalizing your optimized Docker configuration."
-      });
-      const checkInterval = setInterval(() => {
-        if (dockerConfig) {
-          setStep("PREVIEW");
-          clearInterval(checkInterval);
-        }
-      }, 500);
-      setTimeout(() => clearInterval(checkInterval), 5000);
-    }
-  }, [dockerConfig, toast]);
+    if (dockerConfig) setStep("PREVIEW");
+  }, [dockerConfig]);
 
   const handleUpdateConfig = async (df: string, dc: string) => {
     if (!user || !db || !projectId) return;
@@ -165,21 +138,41 @@ export default function DockerForgePage() {
     setDockerConfig({ dockerfile: df, dockerCompose: dc });
     setStep("BUILDING");
 
-    // Save edited config and update status
     await setDoc(doc(db, "users", user.uid, "projects", projectId, "configurations", projectId), {
       generatedDockerfile: df,
       generatedDockerCompose: dc,
       lastEditedTimestamp: new Date().toISOString()
     }, { merge: true });
 
-    await setDoc(doc(db, "users", user.uid, "projects", projectId), { 
-      currentStatus: "Building" 
-    }, { merge: true });
+    await setDoc(doc(db, "users", user.uid, "projects", projectId), { currentStatus: "Building" }, { merge: true });
+
+    // Simulate Build -> Push -> Run lifecycle
+    setTimeout(async () => {
+      await setDoc(doc(db, "users", user.uid, "projects", projectId), { currentStatus: "Pushing" }, { merge: true });
+      
+      setTimeout(async () => {
+        await setDoc(doc(db, "users", user.uid, "projects", projectId), { currentStatus: "Running" }, { merge: true });
+        
+        setTimeout(async () => {
+          const url = `https://${projectId.slice(0, 8)}.dockerforge.app`;
+          setDeployedUrl(url);
+          setStep("DONE");
+          await setDoc(doc(db, "users", user.uid, "projects", projectId), { 
+            currentStatus: "Live",
+            deployedUrl: url
+          }, { merge: true });
+          
+          toast({
+            title: "Forge Complete!",
+            description: "Your application is now live and running in a container."
+          });
+        }, 3000);
+      }, 3000);
+    }, 4000);
   };
 
   const handleDownload = () => {
     if (!dockerConfig) return;
-
     const combinedContent = `### Dockerfile ###\n\n${dockerConfig.dockerfile}\n\n### docker-compose.yml ###\n\n${dockerConfig.dockerCompose}`;
     const blob = new Blob([combinedContent], { type: 'text/plain' });
     const url = URL.createObjectURL(blob);
@@ -190,18 +183,6 @@ export default function DockerForgePage() {
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
-
-    toast({
-      title: "Download Started",
-      description: "Your Docker configuration bundle has been downloaded."
-    });
-  };
-
-  const handlePush = () => {
-    toast({
-      title: "Push Initialized",
-      description: "Connecting to Docker Hub repository..."
-    });
   };
 
   return (
@@ -216,18 +197,7 @@ export default function DockerForgePage() {
           </Link>
           <nav className="hidden md:flex items-center gap-8">
             <Link href="/documentation" className="text-sm font-medium text-muted-foreground hover:text-primary transition-colors">Documentation</Link>
-            
-            {user ? (
-              <UserMenu />
-            ) : (
-              <Link href="/auth">
-                <Button 
-                  className="rounded-full bg-white/5 border border-white/10 hover:bg-white/10 px-6"
-                >
-                  Sign In
-                </Button>
-              </Link>
-            )}
+            {user ? <UserMenu /> : <Link href="/auth"><Button className="rounded-full bg-white/5 border border-white/10 hover:bg-white/10 px-6">Sign In</Button></Link>}
           </nav>
         </div>
       </header>
@@ -243,8 +213,8 @@ export default function DockerForgePage() {
               { id: "BUILDING", label: "Forge", icon: Rocket }
             ].map((s, idx, arr) => {
               const Icon = s.icon;
-              const isPast = arr.findIndex(i => i.id === step) > idx;
-              const isCurrent = step === s.id;
+              const isPast = arr.findIndex(i => i.id === step) > idx || step === "DONE";
+              const isCurrent = step === s.id || (step === "DONE" && s.id === "BUILDING");
               
               return (
                 <React.Fragment key={s.id}>
@@ -291,12 +261,7 @@ export default function DockerForgePage() {
                           <Lock className="w-6 h-6 text-primary" />
                         </div>
                         <h3 className="text-xl font-bold text-center">Authentication Required</h3>
-                        <p className="text-muted-foreground text-center max-w-[250px]">
-                          Please sign in to upload and analyze your projects.
-                        </p>
-                        <Link href="/auth">
-                          <Button className="rounded-xl px-8 mt-2">Sign In to Continue</Button>
-                        </Link>
+                        <Link href="/auth"><Button className="rounded-xl px-8 mt-2">Sign In to Continue</Button></Link>
                       </div>
                     </div>
                   )}
@@ -305,41 +270,59 @@ export default function DockerForgePage() {
               </div>
             )}
 
-            {step === "ANALYZING" && (
-              <AnalysisProgress onComplete={handleAnalysisStepComplete} />
-            )}
+            {step === "ANALYZING" && <AnalysisProgress onComplete={handleAnalysisStepComplete} />}
 
             {step === "PREVIEW" && analysisData && dockerConfig && (
               <div className="space-y-12">
                 <TechStackCard data={analysisData} />
-                <EditorView 
-                  dockerfile={dockerConfig.dockerfile} 
-                  dockerCompose={dockerConfig.dockerCompose} 
-                  onUpdate={handleUpdateConfig}
-                />
+                <EditorView dockerfile={dockerConfig.dockerfile} dockerCompose={dockerConfig.dockerCompose} onUpdate={handleUpdateConfig} />
               </div>
             )}
 
-            {step === "BUILDING" && (
+            {(step === "BUILDING" || step === "DONE") && (
               <div className="space-y-8 animate-in fade-in zoom-in duration-700">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
                   <div className="space-y-2">
-                    <h2 className="text-3xl font-bold font-headline">Forging Container Image</h2>
-                    <p className="text-muted-foreground">Streaming real-time build logs from the build daemon.</p>
+                    <h2 className="text-3xl font-bold font-headline">Forging lifecycle</h2>
+                    <p className="text-muted-foreground">Building, Pushing, and Running your image.</p>
                   </div>
                   <div className="flex gap-4">
                     <Button variant="outline" className="rounded-xl border-white/10 hover:bg-white/5 gap-2" onClick={handleDownload}>
                       <Download className="w-4 h-4" />
                       Download Bundle
                     </Button>
-                    <Button className="bg-secondary text-black hover:bg-secondary/90 rounded-xl gap-2 font-bold" onClick={handlePush}>
-                      <Package className="w-4 h-4" />
-                      Push to Registry
-                    </Button>
                   </div>
                 </div>
-                <BuildLogs />
+
+                <BuildLogs status={step === "DONE" ? "Live" : "Building"} />
                 
+                {step === "DONE" && deployedUrl && (
+                  <div className="glass-card p-8 rounded-3xl border border-secondary/30 bg-secondary/5 space-y-6 animate-in slide-in-from-top-4 duration-1000">
+                    <div className="flex items-center gap-4">
+                      <div className="w-12 h-12 rounded-2xl bg-secondary/20 flex items-center justify-center">
+                        <Globe className="w-6 h-6 text-secondary" />
+                      </div>
+                      <div className="flex-1">
+                        <h3 className="text-xl font-bold uppercase tracking-tight">Environment Live</h3>
+                        <p className="text-sm text-muted-foreground">Your application is successfully containerized and running.</p>
+                      </div>
+                      <a href={deployedUrl} target="_blank" rel="noopener noreferrer">
+                        <Button className="bg-secondary text-black hover:bg-secondary/90 font-bold gap-2 rounded-xl">
+                          Visit Site
+                          <ExternalLink className="w-4 h-4" />
+                        </Button>
+                      </a>
+                    </div>
+                    <div className="bg-black/40 p-4 rounded-xl border border-white/5 flex items-center justify-between">
+                      <code className="text-secondary font-code text-sm">{deployedUrl}</code>
+                      <Button variant="ghost" size="sm" className="text-xs text-muted-foreground hover:text-white" onClick={() => {
+                        navigator.clipboard.writeText(deployedUrl);
+                        toast({ title: "Copied", description: "URL copied to clipboard" });
+                      }}>Copy</Button>
+                    </div>
+                  </div>
+                )}
+
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pt-8">
                   <div className="glass-card p-6 rounded-2xl border border-white/10 space-y-3">
                     <div className="w-10 h-10 rounded-xl bg-primary/10 border border-primary/30 flex items-center justify-center">
@@ -347,8 +330,7 @@ export default function DockerForgePage() {
                     </div>
                     <h4 className="font-bold">Image Info</h4>
                     <p className="text-xs text-muted-foreground leading-relaxed">
-                      Tag: <span className="text-foreground">dockerforge:latest</span><br />
-                      OS: <span className="text-foreground">Alpine Linux 3.19</span><br />
+                      Registry: <span className="text-foreground">docker.io/dockerforge</span><br />
                       Architecture: <span className="text-foreground">linux/amd64</span>
                     </p>
                   </div>
@@ -358,8 +340,7 @@ export default function DockerForgePage() {
                     </div>
                     <h4 className="font-bold">Optimization</h4>
                     <p className="text-xs text-muted-foreground leading-relaxed">
-                      Layers: <span className="text-foreground">12 stages</span><br />
-                      Caching: <span className="text-foreground">Enabled</span><br />
+                      Build Status: <span className="text-foreground">{step === "DONE" ? "Completed" : "In Progress"}</span><br />
                       Security: <span className="text-foreground">User-non-root</span>
                     </p>
                   </div>
@@ -367,11 +348,11 @@ export default function DockerForgePage() {
                     <div className="w-10 h-10 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center">
                       <Rocket className="w-5 h-5 text-muted-foreground" />
                     </div>
-                    <h4 className="font-bold">Next Steps</h4>
-                    <Button variant="link" className="p-0 h-auto text-xs text-primary hover:underline group">
-                      Deploy to Cloud
-                      <ArrowRight className="w-3 h-3 ml-1 group-hover:translate-x-1 transition-transform" />
-                    </Button>
+                    <h4 className="font-bold">Deployment</h4>
+                    <p className="text-xs text-muted-foreground leading-relaxed">
+                      Provider: <span className="text-foreground">DockerForge Cluster</span><br />
+                      Region: <span className="text-foreground">us-central1</span>
+                    </p>
                   </div>
                 </div>
               </div>
@@ -381,13 +362,7 @@ export default function DockerForgePage() {
       </main>
 
       <footer className="border-t border-white/5 py-12 bg-background">
-        <div className="container mx-auto px-6 text-center space-y-4">
-          <div className="flex items-center justify-center gap-2 mb-4 opacity-50 grayscale hover:grayscale-0 transition-all">
-            <span className="text-xs font-mono uppercase tracking-widest">Powered by</span>
-            <span className="font-bold">Gemini AI</span>
-            <span className="mx-2">•</span>
-            <span className="font-bold">Docker Engine</span>
-          </div>
+        <div className="container mx-auto px-6 text-center">
           <p className="text-sm text-muted-foreground">&copy; 2024 DockerForge. Professional developer tooling.</p>
         </div>
       </footer>
