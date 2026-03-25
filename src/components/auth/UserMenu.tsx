@@ -14,7 +14,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { useUser, useAuth } from "@/firebase";
 import { signOut } from "firebase/auth";
-import { LogOut, User, Settings, CreditCard } from "lucide-react";
+import { LogOut, User, Settings } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 
 export function UserMenu() {
@@ -59,9 +59,6 @@ export function UserMenu() {
         </DropdownMenuItem>
         <DropdownMenuItem className="rounded-lg gap-2 cursor-pointer">
           <Settings className="w-4 h-4" /> Settings
-        </DropdownMenuItem>
-        <DropdownMenuItem className="rounded-lg gap-2 cursor-pointer">
-          <CreditCard className="w-4 h-4" /> Billing
         </DropdownMenuItem>
         <DropdownMenuSeparator className="bg-white/5" />
         <DropdownMenuItem className="rounded-lg gap-2 text-destructive focus:text-destructive cursor-pointer" onClick={handleSignOut}>
