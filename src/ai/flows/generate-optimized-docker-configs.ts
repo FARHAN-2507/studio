@@ -70,7 +70,7 @@ Project Details:
 - Primary Tech Stack: {{{techStack}}}
 {{#if databaseUsed}}- Database Used: {{{databaseUsed}}}{{/if}}
 {{#if portHint}}- Application Port: {{{portHint}}}{{/if}}
-{{#if envFilesDetected}}- Environment files (e.env) detected: Yes{{/if}}
+{{#if envFilesDetected}}- Environment files (.env) detected: Yes{{/if}}
 - Project Structure Summary: {{{projectStructure}}}
 
 Consider the best practices for the detected tech stack. For example, for Node.js applications, use a non-root user.

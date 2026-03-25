@@ -24,7 +24,8 @@ import { EditorView } from "@/components/dockerforge/EditorView";
 import { BuildLogs } from "@/components/dockerforge/BuildLogs";
 import { useToast } from "@/hooks/use-toast";
 import { UserMenu } from "@/components/auth/UserMenu";
-import { useUser } from "@/firebase";
+import { useUser, useFirestore } from "@/firebase";
+import { doc, setDoc, collection, addDoc, serverTimestamp } from "firebase/firestore";
 
 import { analyzeProjectTechStack, AnalyzeProjectTechStackOutput } from "@/ai/flows/analyze-project-tech-stack-flow";
 import { generateOptimizedDockerConfigs } from "@/ai/flows/generate-optimized-docker-configs";
@@ -33,13 +34,15 @@ type Step = "UPLOAD" | "ANALYZING" | "PREVIEW" | "BUILDING" | "DONE";
 
 export default function DockerForgePage() {
   const { user, isUserLoading } = useUser();
+  const db = useFirestore();
   const [step, setStep] = useState<Step>("UPLOAD");
+  const [projectId, setProjectId] = useState<string | null>(null);
   const [analysisData, setAnalysisData] = useState<AnalyzeProjectTechStackOutput | null>(null);
   const [dockerConfig, setDockerConfig] = useState<{ dockerfile: string; dockerCompose: string } | null>(null);
   const { toast } = useToast();
 
   const handleFileUpload = async (file: File) => {
-    if (!user) {
+    if (!user || !db) {
       toast({
         title: "Sign in required",
         description: "Please log in to start forging project configurations."
@@ -51,6 +54,24 @@ export default function DockerForgePage() {
     
     try {
       const projectName = file.name.replace(".zip", "");
+      
+      // 1. Create Project in Firestore
+      const projectRef = await addDoc(collection(db, "users", user.uid, "projects"), {
+        userId: user.uid,
+        name: projectName,
+        uploadTimestamp: new Date().toISOString(),
+        originalFileName: file.name,
+        currentStatus: "Analyzing",
+        id: "" // Temporary
+      });
+      
+      const newProjectId = projectRef.id;
+      setProjectId(newProjectId);
+      
+      // Update with ID
+      await setDoc(projectRef, { id: newProjectId }, { merge: true });
+
+      // 2. Run AI Analysis
       const analysis = await analyzeProjectTechStack({
         projectName,
         packageJsonContent: JSON.stringify({
@@ -59,32 +80,55 @@ export default function DockerForgePage() {
           dependencies: {
             "next": "latest",
             "react": "latest",
-            "react-dom": "latest",
-            "tailwind-merge": "latest"
-          },
-          scripts: {
-            "dev": "next dev",
-            "build": "next build",
-            "start": "next start"
+            "react-dom": "latest"
           }
         }),
-        envFileContent: "PORT=3000\nNODE_ENV=production"
+        envFileContent: "PORT=3000"
       });
 
       setAnalysisData(analysis);
-      
+
+      // Save Analysis to Firestore
+      await setDoc(doc(db, "users", user.uid, "projects", newProjectId, "analysis", newProjectId), {
+        id: newProjectId,
+        projectId: newProjectId,
+        userId: user.uid,
+        detectedLanguage: analysis.language,
+        detectedFramework: analysis.framework,
+        detectedDatabaseUsage: analysis.database !== "None detected",
+        detectedPorts: analysis.portHints,
+        envFilesPresent: true,
+        analysisTimestamp: new Date().toISOString()
+      });
+
+      // 3. Generate Docker Configs
       const configResponse = await generateOptimizedDockerConfigs({
         techStack: analysis.framework !== "None detected" ? analysis.framework : analysis.language,
-        projectStructure: `A professional ${analysis.framework || analysis.language} project with standard structure.`,
+        projectStructure: `A professional ${analysis.framework || analysis.language} project.`,
         databaseUsed: analysis.database,
         portHint: analysis.portHints[0] || 3000,
         envFilesDetected: true
       });
 
-      setDockerConfig({
+      const configData = {
         dockerfile: configResponse.dockerfileContent,
         dockerCompose: configResponse.dockerComposeContent
+      };
+      
+      setDockerConfig(configData);
+
+      // Save Config to Firestore
+      await setDoc(doc(db, "users", user.uid, "projects", newProjectId, "configurations", newProjectId), {
+        id: newProjectId,
+        projectId: newProjectId,
+        userId: user.uid,
+        generatedDockerfile: configData.dockerfile,
+        generatedDockerCompose: configData.dockerCompose,
+        generationTimestamp: new Date().toISOString()
       });
+
+      // Update Project Status
+      await setDoc(projectRef, { currentStatus: "Analyzed" }, { merge: true });
       
     } catch (error) {
       console.error("Analysis/Generation Error:", error);
@@ -115,16 +159,27 @@ export default function DockerForgePage() {
     }
   }, [dockerConfig, toast]);
 
-  const handleUpdateConfig = (df: string, dc: string) => {
-    if (!user) return;
+  const handleUpdateConfig = async (df: string, dc: string) => {
+    if (!user || !db || !projectId) return;
+    
     setDockerConfig({ dockerfile: df, dockerCompose: dc });
     setStep("BUILDING");
+
+    // Save edited config and update status
+    await setDoc(doc(db, "users", user.uid, "projects", projectId, "configurations", projectId), {
+      generatedDockerfile: df,
+      generatedDockerCompose: dc,
+      lastEditedTimestamp: new Date().toISOString()
+    }, { merge: true });
+
+    await setDoc(doc(db, "users", user.uid, "projects", projectId), { 
+      currentStatus: "Building" 
+    }, { merge: true });
   };
 
   const handleDownload = () => {
     if (!dockerConfig) return;
 
-    // Simulate downloading a .tar bundle by creating a text blob of the configs
     const combinedContent = `### Dockerfile ###\n\n${dockerConfig.dockerfile}\n\n### docker-compose.yml ###\n\n${dockerConfig.dockerCompose}`;
     const blob = new Blob([combinedContent], { type: 'text/plain' });
     const url = URL.createObjectURL(blob);
@@ -226,17 +281,6 @@ export default function DockerForgePage() {
                       ? "Drop your zipped project and let our AI handle the Dockerization." 
                       : "The smartest way to containerize your applications. Sign in to start forging."}
                   </p>
-                  
-                  {!user && !isUserLoading && (
-                    <div className="pt-8">
-                      <Link href="/auth">
-                        <Button size="lg" className="rounded-full px-8 gap-2 font-bold group">
-                          Start Forging Free
-                          <ChevronRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
-                        </Button>
-                      </Link>
-                    </div>
-                  )}
                 </div>
                 
                 <div className="relative">
