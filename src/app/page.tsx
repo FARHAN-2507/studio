@@ -1,3 +1,4 @@
+
 "use client";
 
 import React, { useState, useCallback, useEffect } from "react";
@@ -26,8 +27,8 @@ import { EditorView } from "@/components/dockerforge/EditorView";
 import { BuildLogs } from "@/components/dockerforge/BuildLogs";
 import { useToast } from "@/hooks/use-toast";
 import { UserMenu } from "@/components/auth/UserMenu";
-import { useUser, useFirestore } from "@/firebase";
-import { doc, setDoc, collection, addDoc, serverTimestamp } from "firebase/firestore";
+import { useUser, useFirestore, errorEmitter, FirestorePermissionError } from "@/firebase";
+import { doc, setDoc, collection, updateDoc, serverTimestamp } from "firebase/firestore";
 
 import { analyzeProjectTechStack, AnalyzeProjectTechStackOutput } from "@/ai/flows/analyze-project-tech-stack-flow";
 import { generateOptimizedDockerConfigs } from "@/ai/flows/generate-optimized-docker-configs";
@@ -58,19 +59,30 @@ export default function DockerForgePage() {
     try {
       const projectName = file.name.replace(".zip", "");
       
-      const projectRef = await addDoc(collection(db, "users", user.uid, "projects"), {
+      // Pre-generate ID to satisfy security rules (id must match projectId)
+      const projectRef = doc(collection(db, "users", user.uid, "projects"));
+      const newProjectId = projectRef.id;
+      setProjectId(newProjectId);
+      
+      const projectData = {
+        id: newProjectId,
         userId: user.uid,
         name: projectName,
         uploadTimestamp: new Date().toISOString(),
         originalFileName: file.name,
-        currentStatus: "Analyzing",
-        id: ""
-      });
-      
-      const newProjectId = projectRef.id;
-      setProjectId(newProjectId);
-      await setDoc(projectRef, { id: newProjectId }, { merge: true });
+        currentStatus: "Analyzing"
+      };
 
+      // Non-blocking create with proper error emitter
+      setDoc(projectRef, projectData).catch(async (err) => {
+        errorEmitter.emit('permission-error', new FirestorePermissionError({
+          path: projectRef.path,
+          operation: 'create',
+          requestResourceData: projectData
+        }));
+      });
+
+      // AI Analysis
       const analysis = await analyzeProjectTechStack({
         projectName,
         packageJsonContent: JSON.stringify({
@@ -83,7 +95,9 @@ export default function DockerForgePage() {
 
       setAnalysisData(analysis);
 
-      await setDoc(doc(db, "users", user.uid, "projects", newProjectId, "analysis", newProjectId), {
+      // Save Analysis (Non-blocking)
+      const analysisRef = doc(db, "users", user.uid, "projects", newProjectId, "analysis", newProjectId);
+      const analysisDocData = {
         id: newProjectId,
         projectId: newProjectId,
         userId: user.uid,
@@ -93,8 +107,17 @@ export default function DockerForgePage() {
         detectedPorts: analysis.portHints,
         envFilesPresent: true,
         analysisTimestamp: new Date().toISOString()
+      };
+
+      setDoc(analysisRef, analysisDocData).catch(async (err) => {
+        errorEmitter.emit('permission-error', new FirestorePermissionError({
+          path: analysisRef.path,
+          operation: 'create',
+          requestResourceData: analysisDocData
+        }));
       });
 
+      // AI Configuration Generation
       const configResponse = await generateOptimizedDockerConfigs({
         techStack: analysis.framework !== "None detected" ? analysis.framework : analysis.language,
         projectStructure: `A professional ${analysis.framework || analysis.language} project.`,
@@ -110,16 +133,33 @@ export default function DockerForgePage() {
       
       setDockerConfig(configData);
 
-      await setDoc(doc(db, "users", user.uid, "projects", newProjectId, "configurations", newProjectId), {
+      // Save Configuration (Non-blocking)
+      const configRef = doc(db, "users", user.uid, "projects", newProjectId, "configurations", newProjectId);
+      const configDocData = {
         id: newProjectId,
         projectId: newProjectId,
         userId: user.uid,
         generatedDockerfile: configData.dockerfile,
         generatedDockerCompose: configData.dockerCompose,
         generationTimestamp: new Date().toISOString()
+      };
+
+      setDoc(configRef, configDocData).catch(async (err) => {
+        errorEmitter.emit('permission-error', new FirestorePermissionError({
+          path: configRef.path,
+          operation: 'create',
+          requestResourceData: configDocData
+        }));
       });
 
-      await setDoc(projectRef, { currentStatus: "Analyzed" }, { merge: true });
+      // Update Project status (Non-blocking)
+      updateDoc(projectRef, { currentStatus: "Analyzed" }).catch(async (err) => {
+        errorEmitter.emit('permission-error', new FirestorePermissionError({
+          path: projectRef.path,
+          operation: 'update',
+          requestResourceData: { currentStatus: "Analyzed" }
+        }));
+      });
       
     } catch (error) {
       console.error("Analysis/Generation Error:", error);
@@ -138,29 +178,45 @@ export default function DockerForgePage() {
     setDockerConfig({ dockerfile: df, dockerCompose: dc });
     setStep("BUILDING");
 
-    await setDoc(doc(db, "users", user.uid, "projects", projectId, "configurations", projectId), {
+    const configRef = doc(db, "users", user.uid, "projects", projectId, "configurations", projectId);
+    const updateConfigData = {
       generatedDockerfile: df,
       generatedDockerCompose: dc,
       lastEditedTimestamp: new Date().toISOString()
-    }, { merge: true });
+    };
 
-    await setDoc(doc(db, "users", user.uid, "projects", projectId), { currentStatus: "Building" }, { merge: true });
+    setDoc(configRef, updateConfigData, { merge: true }).catch(async (err) => {
+      errorEmitter.emit('permission-error', new FirestorePermissionError({
+        path: configRef.path,
+        operation: 'update',
+        requestResourceData: updateConfigData
+      }));
+    });
+
+    const projectRef = doc(db, "users", user.uid, "projects", projectId);
+    updateDoc(projectRef, { currentStatus: "Building" }).catch(async (err) => {
+      errorEmitter.emit('permission-error', new FirestorePermissionError({
+        path: projectRef.path,
+        operation: 'update',
+        requestResourceData: { currentStatus: "Building" }
+      }));
+    });
 
     // Simulate Build -> Push -> Run lifecycle
-    setTimeout(async () => {
-      await setDoc(doc(db, "users", user.uid, "projects", projectId), { currentStatus: "Pushing" }, { merge: true });
+    setTimeout(() => {
+      updateDoc(projectRef, { currentStatus: "Pushing" }).catch(() => {});
       
-      setTimeout(async () => {
-        await setDoc(doc(db, "users", user.uid, "projects", projectId), { currentStatus: "Running" }, { merge: true });
+      setTimeout(() => {
+        updateDoc(projectRef, { currentStatus: "Running" }).catch(() => {});
         
-        setTimeout(async () => {
+        setTimeout(() => {
           const url = `https://${projectId.slice(0, 8)}.dockerforge.app`;
           setDeployedUrl(url);
           setStep("DONE");
-          await setDoc(doc(db, "users", user.uid, "projects", projectId), { 
+          updateDoc(projectRef, { 
             currentStatus: "Live",
             deployedUrl: url
-          }, { merge: true });
+          }).catch(() => {});
           
           toast({
             title: "Forge Complete!",
