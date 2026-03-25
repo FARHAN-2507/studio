@@ -1,4 +1,3 @@
-
 "use client";
 
 import React, { useState, useCallback } from "react";
@@ -14,7 +13,9 @@ import {
   User as UserIcon,
   Key,
   AlertCircle,
-  CheckCircle2
+  CheckCircle2,
+  Github,
+  GitBranch
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -44,7 +45,7 @@ import { generateOptimizedDockerConfigs } from "@/ai/flows/generate-optimized-do
 type Step = "UPLOAD" | "ANALYZING" | "PREVIEW" | "BUILDING" | "DONE";
 
 export default function DockerForgePage() {
-  const { user, isUserLoading } = useUser();
+  const { user } = useUser();
   const db = useFirestore();
   const [step, setStep] = useState<Step>("UPLOAD");
   const [projectId, setProjectId] = useState<string | null>(null);
@@ -53,10 +54,16 @@ export default function DockerForgePage() {
   const [error, setError] = useState<string | null>(null);
   const { toast } = useToast();
 
-  // Docker Hub Credential State
+  // Registry Credential State
   const [showCredsDialog, setShowCredsDialog] = useState(false);
   const [dockerUser, setDockerUser] = useState("");
   const [dockerPass, setDockerPass] = useState("");
+  
+  // GitHub Credential State
+  const [githubUser, setGithubUser] = useState("");
+  const [githubRepo, setGithubRepo] = useState("");
+  const [githubToken, setGithubToken] = useState("");
+
   const [tempConfig, setTempConfig] = useState<{ df: string; dc: string } | null>(null);
 
   const handleFileUpload = async (file: File) => {
@@ -169,14 +176,14 @@ export default function DockerForgePage() {
     setShowCredsDialog(true);
   };
 
-  const handleUpdateConfigWithCreds = async () => {
+  const handleConfirmForge = async () => {
     if (!tempConfig || !user || !db || !projectId) return;
     
-    if (!dockerUser.trim() || !dockerPass.trim()) {
+    if (!dockerUser.trim() || !dockerPass.trim() || !githubToken.trim() || !githubRepo.trim()) {
       toast({ 
         variant: "destructive", 
         title: "Missing Credentials", 
-        description: "Please enter your Docker Hub username and password." 
+        description: "Please enter your Docker Hub and GitHub credentials to proceed." 
       });
       return;
     }
@@ -202,8 +209,8 @@ export default function DockerForgePage() {
       userId: user.uid,
       buildStartTimestamp: new Date().toISOString(),
       status: "InProgress",
-      actionType: "PushToDockerHub",
-      logOutput: "Build initiated...",
+      actionType: "PushToRegistryAndGitHub",
+      logOutput: "Forge pipeline initiated...",
       dockerHubRepositoryName: `${dockerUser}/${projectId.slice(0, 6)}`,
       dockerHubImageTag: "latest"
     };
@@ -213,25 +220,25 @@ export default function DockerForgePage() {
     const projectRef = doc(db, "users", user.uid, "projects", projectId);
     updateDoc(projectRef, { currentStatus: "Building" }).catch(() => {});
 
-    // Simulation timeline - REFINED TO STOP AT PUSH
+    // Simulation timeline
     setTimeout(() => {
-      updateDoc(projectRef, { currentStatus: "Logging In" }).catch(() => {});
+      updateDoc(projectRef, { currentStatus: "Pushing to Hub" }).catch(() => {});
       setTimeout(() => {
-        updateDoc(projectRef, { currentStatus: "Pushing" }).catch(() => {});
+        updateDoc(projectRef, { currentStatus: "Pushing to GitHub" }).catch(() => {});
         setTimeout(() => {
           setStep("DONE");
-          updateDoc(projectRef, { currentStatus: "Pushed" }).catch(() => {});
+          updateDoc(projectRef, { currentStatus: "Forged & Pushed" }).catch(() => {});
           updateDoc(buildRef, { 
             status: "Success", 
             buildEndTimestamp: new Date().toISOString(), 
-            logOutput: "Image successfully pushed to Docker Hub." 
+            logOutput: "Image pushed to Docker Hub. Source and configs pushed to GitHub." 
           }).catch(() => {});
           toast({
             title: "Forge Complete",
-            description: "Your image has been pushed to your registry."
+            description: "Your artifacts have been pushed to Docker Hub and GitHub."
           });
-        }, 5000);
-      }, 2000);
+        }, 6000);
+      }, 4000);
     }, 4000);
   };
 
@@ -313,11 +320,11 @@ export default function DockerForgePage() {
               <div className="animate-in fade-in slide-in-from-bottom-8 duration-700">
                 <div className="text-center mb-16 space-y-4">
                   <h1 className="text-5xl md:text-7xl font-black font-headline tracking-tight leading-tight uppercase">
-                    Automated <br />
-                    <span className="bg-gradient-to-r from-primary via-secondary to-primary animate-gradient bg-clip-text text-transparent">Docker Registry</span>
+                    Code to <br />
+                    <span className="bg-gradient-to-r from-primary via-secondary to-primary animate-gradient bg-clip-text text-transparent">Registry & Git</span>
                   </h1>
                   <p className="text-xl text-muted-foreground max-w-2xl mx-auto">
-                    Registry push enabled. Upload project to generate and push production-ready images.
+                    Full pipeline integration. Build your image, push to Docker Hub, and export your code to GitHub in one forge.
                   </p>
                 </div>
                 <div className="relative">
@@ -348,26 +355,35 @@ export default function DockerForgePage() {
               <div className="space-y-8 animate-in fade-in zoom-in duration-700">
                 <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
                   <div className="space-y-2">
-                    <h2 className="text-3xl font-bold font-headline">Registry Pipeline</h2>
-                    <p className="text-muted-foreground">Status: <span className="text-primary font-mono uppercase">{step === "DONE" ? "Pushed" : "Forging"}</span></p>
+                    <h2 className="text-3xl font-bold font-headline">Forge Pipeline</h2>
+                    <p className="text-muted-foreground">Status: <span className="text-primary font-mono uppercase">{step === "DONE" ? "Completed" : "In Progress"}</span></p>
                   </div>
                 </div>
-                <BuildLogs status={step === "DONE" ? "Live" : "Building"} username={dockerUser} />
+                <BuildLogs status={step === "DONE" ? "Live" : "Building"} username={dockerUser} githubUser={githubUser} githubRepo={githubRepo} />
                 {step === "DONE" && (
                   <div className="glass-card p-8 rounded-3xl border border-secondary/30 bg-secondary/5 space-y-6 animate-in slide-in-from-top-4 duration-1000">
-                    <div className="flex items-center gap-4">
-                      <div className="w-12 h-12 rounded-2xl bg-secondary/20 flex items-center justify-center">
-                        <CheckCircle2 className="w-6 h-6 text-secondary" />
+                    <div className="flex flex-col md:flex-row items-center gap-6">
+                      <div className="w-16 h-16 rounded-2xl bg-secondary/20 flex items-center justify-center shrink-0">
+                        <CheckCircle2 className="w-8 h-8 text-secondary" />
                       </div>
-                      <div className="flex-1">
-                        <h3 className="text-xl font-bold uppercase tracking-tight">Push Complete</h3>
-                        <p className="text-sm text-muted-foreground">The image is now available in your Docker Hub repository: <span className="text-primary font-mono">{dockerUser}/{projectId?.slice(0, 6)}</span></p>
+                      <div className="flex-1 space-y-2">
+                        <h3 className="text-2xl font-bold uppercase tracking-tight">Forge Successful</h3>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                          <div className="flex items-center gap-2 p-3 bg-white/5 rounded-xl border border-white/10">
+                            <Ship className="w-4 h-4 text-primary" />
+                            <span className="text-xs font-mono truncate">{dockerUser}/{projectId?.slice(0, 6)}</span>
+                          </div>
+                          <div className="flex items-center gap-2 p-3 bg-white/5 rounded-xl border border-white/10">
+                            <Github className="w-4 h-4 text-white" />
+                            <span className="text-xs font-mono truncate">{githubUser}/{githubRepo}</span>
+                          </div>
+                        </div>
                       </div>
                       <Button 
                         onClick={handleDownload}
-                        className="bg-secondary text-black hover:bg-secondary/90 font-bold gap-2 rounded-xl"
+                        className="bg-secondary text-black hover:bg-secondary/90 font-bold gap-2 rounded-xl h-12 px-6"
                       >
-                        Download Config <Download className="w-4 h-4" />
+                        Download Bundle <Download className="w-4 h-4" />
                       </Button>
                     </div>
                   </div>
@@ -379,48 +395,107 @@ export default function DockerForgePage() {
       </main>
 
       <Dialog open={showCredsDialog} onOpenChange={setShowCredsDialog}>
-        <DialogContent className="glass-card border-white/10 rounded-3xl sm:max-w-md">
+        <DialogContent className="glass-card border-white/10 rounded-3xl sm:max-w-2xl">
           <DialogHeader>
-            <DialogTitle className="text-2xl font-black font-headline text-primary">DOCKER HUB LOGIN</DialogTitle>
+            <DialogTitle className="text-2xl font-black font-headline text-primary uppercase">Forge Configuration</DialogTitle>
             <DialogDescription>
-              Enter your real Docker Hub credentials. We simulate the push process based on these details.
+              Configure your delivery targets. We'll simulate the push to Docker Hub and GitHub.
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-4 py-4">
-            <div className="space-y-2">
-              <Label htmlFor="docker-user">Username</Label>
-              <div className="relative">
-                <UserIcon className="absolute left-3 top-3 w-4 h-4 text-muted-foreground" />
-                <Input 
-                  id="docker-user" 
-                  placeholder="docker_username" 
-                  className="pl-10 h-11 bg-white/5 border-white/10" 
-                  value={dockerUser} 
-                  onChange={e => setDockerUser(e.target.value)} 
-                />
+          
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-8 py-6">
+            <div className="space-y-6">
+              <div className="flex items-center gap-2 text-primary">
+                <Ship className="w-5 h-5" />
+                <h4 className="font-bold uppercase tracking-tight">Docker Hub</h4>
+              </div>
+              <div className="space-y-4">
+                <div className="space-y-2">
+                  <Label htmlFor="docker-user">Username</Label>
+                  <div className="relative">
+                    <UserIcon className="absolute left-3 top-3 w-4 h-4 text-muted-foreground" />
+                    <Input 
+                      id="docker-user" 
+                      placeholder="docker_username" 
+                      className="pl-10 h-11 bg-white/5 border-white/10" 
+                      value={dockerUser} 
+                      onChange={e => setDockerUser(e.target.value)} 
+                    />
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="docker-pass">Access Token</Label>
+                  <div className="relative">
+                    <Key className="absolute left-3 top-3 w-4 h-4 text-muted-foreground" />
+                    <Input 
+                      id="docker-pass" 
+                      type="password" 
+                      placeholder="••••••••" 
+                      className="pl-10 h-11 bg-white/5 border-white/10" 
+                      value={dockerPass} 
+                      onChange={e => setDockerPass(e.target.value)} 
+                    />
+                  </div>
+                </div>
               </div>
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="docker-pass">Password / Access Token</Label>
-              <div className="relative">
-                <Key className="absolute left-3 top-3 w-4 h-4 text-muted-foreground" />
-                <Input 
-                  id="docker-pass" 
-                  type="password" 
-                  placeholder="••••••••" 
-                  className="pl-10 h-11 bg-white/5 border-white/10" 
-                  value={dockerPass} 
-                  onChange={e => setDockerPass(e.target.value)} 
-                />
+
+            <div className="space-y-6">
+              <div className="flex items-center gap-2 text-white">
+                <Github className="w-5 h-5" />
+                <h4 className="font-bold uppercase tracking-tight">GitHub</h4>
+              </div>
+              <div className="space-y-4">
+                <div className="space-y-2">
+                  <Label htmlFor="gh-user">Username</Label>
+                  <div className="relative">
+                    <UserIcon className="absolute left-3 top-3 w-4 h-4 text-muted-foreground" />
+                    <Input 
+                      id="gh-user" 
+                      placeholder="github_username" 
+                      className="pl-10 h-11 bg-white/5 border-white/10" 
+                      value={githubUser} 
+                      onChange={e => setGithubUser(e.target.value)} 
+                    />
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="gh-repo">Repository Name</Label>
+                  <div className="relative">
+                    <GitBranch className="absolute left-3 top-3 w-4 h-4 text-muted-foreground" />
+                    <Input 
+                      id="gh-repo" 
+                      placeholder="my-awesome-repo" 
+                      className="pl-10 h-11 bg-white/5 border-white/10" 
+                      value={githubRepo} 
+                      onChange={e => setGithubRepo(e.target.value)} 
+                    />
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="gh-token">Personal Access Token</Label>
+                  <div className="relative">
+                    <Key className="absolute left-3 top-3 w-4 h-4 text-muted-foreground" />
+                    <Input 
+                      id="gh-token" 
+                      type="password" 
+                      placeholder="ghp_••••••••" 
+                      className="pl-10 h-11 bg-white/5 border-white/10" 
+                      value={githubToken} 
+                      onChange={e => setGithubToken(e.target.value)} 
+                    />
+                  </div>
+                </div>
               </div>
             </div>
           </div>
+
           <DialogFooter>
             <Button 
-              className="w-full h-12 rounded-xl font-bold" 
-              onClick={handleUpdateConfigWithCreds}
+              className="w-full h-14 rounded-2xl font-bold text-lg shadow-xl shadow-primary/20" 
+              onClick={handleConfirmForge}
             >
-              Verify & Initiate Push
+              Initiate Multi-Target Forge
             </Button>
           </DialogFooter>
         </DialogContent>
