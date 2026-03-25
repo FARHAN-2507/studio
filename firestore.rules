@@ -1,0 +1,148 @@
+/**
+ * DockerForge Security Rules
+ *
+ * Core Philosophy:
+ * This ruleset implements a strict hierarchical ownership model. Every piece of data in the 
+ * system is nested under a specific user's path (/users/{userId}), ensuring that users 
+ * can only access and modify their own projects, analyses, and build histories.
+ *
+ * Data Structure:
+ * The data is organized into a clean tree:
+ * - /users/{userId}: The root profile for an authenticated user.
+ * - /users/{userId}/projects/{projectId}: Metadata for the user's Docker projects.
+ * - /users/{userId}/projects/{projectId}/analysis/{projectId}: 1:1 analysis results.
+ * - /users/{userId}/projects/{projectId}/configurations/{projectId}: 1:1 Docker configurations.
+ * - /users/{userId}/projects/{projectId}/buildHistory/{buildHistoryId}: Build logs and status.
+ *
+ * Key Security Decisions:
+ * 1. Authorization Independence: While the path hierarchy provides primary security, we 
+ *    enforce that internal 'userId' and 'projectId' fields match the path wildcards 
+ *    during creation to maintain relational integrity.
+ * 2. Immutable Ownership: Once a project or record is created, the 'userId' field 
+ *    is treated as immutable to prevent data being "moved" between accounts.
+ * 3. Existence Checks: All update and delete operations require the document to 
+ *    exist and be owned by the requester, preventing blind writes.
+ * 4. User Isolation: Listing is strictly restricted to the user's own path wildcards, 
+ *    leveraging Firestore's path-based security to ensure users can never see 
+ *    each other's project lists.
+ */
+
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // --- Helper Functions ---
+
+    /**
+     * @description Checks if the request is from an authenticated user.
+     */
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    /**
+     * @description Checks if the authenticated user's UID matches the provided userId.
+     */
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    /**
+     * @description Combines ownership check with document existence for destructive operations.
+     */
+    function isExistingOwner(userId) {
+      return resource != null && isOwner(userId);
+    }
+
+    /**
+     * @description Ensures a field in the incoming data matches a specific value.
+     */
+    function val(field, value) {
+      return request.resource.data[field] == value;
+    }
+
+    /**
+     * @description Ensures a field remains unchanged during an update.
+     */
+    function isUnchanged(field) {
+      return request.resource.data[field] == resource.data[field];
+    }
+
+    // --- Collection Rules ---
+
+    /**
+     * @description Rules for the User profile document.
+     * @path /users/{userId}
+     * @allow (create) if the user is authenticated and matches the document ID.
+     * @deny (create) if the userId in the path doesn't match the requester's UID.
+     * @principle Pattern 4: Self-Creation.
+     */
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if isOwner(userId);
+      allow create: if isOwner(userId) && val('id', userId);
+      allow update: if isExistingOwner(userId) && isUnchanged('id');
+      allow delete: if isExistingOwner(userId);
+
+      /**
+       * @description Rules for user-owned Projects.
+       * @path /users/{userId}/projects/{projectId}
+       * @allow (create) if the user is the owner and provides matching userId/projectId fields.
+       * @deny (list) if a user attempts to list projects under a different userId.
+       * @principle Pattern 1: Ownership with Relational Integrity.
+       */
+      match /projects/{projectId} {
+        allow get: if isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && val('userId', userId) && val('id', projectId);
+        allow update: if isExistingOwner(userId) && isUnchanged('userId') && isUnchanged('id');
+        allow delete: if isExistingOwner(userId);
+
+        /**
+         * @description Rules for Project Analysis results (1:1 with Project).
+         * @path /users/{userId}/projects/{projectId}/analysis/{analysisId}
+         * @allow (create) if the owner creates analysis linked to the correct project.
+         * @deny (update) if the owner attempts to change the projectId or userId link.
+         * @principle Path-based ownership with denormalized link validation.
+         */
+        match /analysis/{analysisId} {
+          allow get: if isOwner(userId);
+          allow list: if isOwner(userId);
+          allow create: if isOwner(userId) && val('userId', userId) && val('projectId', projectId);
+          allow update: if isExistingOwner(userId) && isUnchanged('userId') && isUnchanged('projectId');
+          allow delete: if isExistingOwner(userId);
+        }
+
+        /**
+         * @description Rules for Project Configurations (1:1 with Project).
+         * @path /users/{userId}/projects/{projectId}/configurations/{configId}
+         * @allow (get) if the requester is the project owner.
+         * @deny (create) if the internal projectId doesn't match the path projectId.
+         * @principle Enforces consistency between the hierarchy and document data.
+         */
+        match /configurations/{configId} {
+          allow get: if isOwner(userId);
+          allow list: if isOwner(userId);
+          allow create: if isOwner(userId) && val('userId', userId) && val('projectId', projectId);
+          allow update: if isExistingOwner(userId) && isUnchanged('userId') && isUnchanged('projectId');
+          allow delete: if isExistingOwner(userId);
+        }
+
+        /**
+         * @description Rules for Build History entries (1:N with Project).
+         * @path /users/{userId}/projects/{projectId}/buildHistory/{buildHistoryId}
+         * @allow (list) if the user is the project owner.
+         * @deny (delete) if the build history record does not belong to the requester.
+         * @principle Scoped sub-collection access controlled by parent path ownership.
+         */
+        match /buildHistory/{buildHistoryId} {
+          allow get: if isOwner(userId);
+          allow list: if isOwner(userId);
+          allow create: if isOwner(userId) && val('userId', userId) && val('projectId', projectId);
+          allow update: if isExistingOwner(userId) && isUnchanged('userId') && isUnchanged('projectId');
+          allow delete: if isExistingOwner(userId);
+        }
+      }
+    }
+  }
+}

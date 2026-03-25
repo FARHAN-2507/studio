@@ -9,10 +9,12 @@ import {
   Package, 
   Download, 
   CloudUpload, 
-  ChevronRight, 
   Github,
   Ship,
-  ArrowRight
+  ArrowRight,
+  Box,
+  Layers,
+  Lock
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DropZone } from "@/components/dockerforge/DropZone";
@@ -21,6 +23,9 @@ import { TechStackCard } from "@/components/dockerforge/TechStackCard";
 import { EditorView } from "@/components/dockerforge/EditorView";
 import { BuildLogs } from "@/components/dockerforge/BuildLogs";
 import { useToast } from "@/hooks/use-toast";
+import { AuthModal } from "@/components/auth/AuthModal";
+import { UserMenu } from "@/components/auth/UserMenu";
+import { useUser } from "@/firebase";
 
 import { analyzeProjectTechStack, AnalyzeProjectTechStackOutput } from "@/ai/flows/analyze-project-tech-stack-flow";
 import { generateOptimizedDockerConfigs } from "@/ai/flows/generate-optimized-docker-configs";
@@ -28,16 +33,21 @@ import { generateOptimizedDockerConfigs } from "@/ai/flows/generate-optimized-do
 type Step = "UPLOAD" | "ANALYZING" | "PREVIEW" | "BUILDING" | "DONE";
 
 export default function DockerForgePage() {
+  const { user } = useUser();
   const [step, setStep] = useState<Step>("UPLOAD");
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [analysisData, setAnalysisData] = useState<AnalyzeProjectTechStackOutput | null>(null);
   const [dockerConfig, setDockerConfig] = useState<{ dockerfile: string; dockerCompose: string } | null>(null);
   const { toast } = useToast();
 
   const handleFileUpload = async (file: File) => {
+    if (!user) {
+      setIsAuthModalOpen(true);
+      return;
+    }
+
     setStep("ANALYZING");
     
-    // Simulate reading ZIP structure (In real app, backend would parse ZIP)
-    // We mock the analysis input based on a generic modern web project
     try {
       const data = await analyzeProjectTechStack({
         projectName: file.name.replace(".zip", ""),
@@ -85,6 +95,10 @@ export default function DockerForgePage() {
   };
 
   const handleUpdateConfig = (df: string, dc: string) => {
+    if (!user) {
+      setIsAuthModalOpen(true);
+      return;
+    }
     setDockerConfig({ dockerfile: df, dockerCompose: dc });
     setStep("BUILDING");
   };
@@ -105,6 +119,8 @@ export default function DockerForgePage() {
 
   return (
     <div className="min-h-screen flex flex-col">
+      <AuthModal isOpen={isAuthModalOpen} onOpenChange={setIsAuthModalOpen} />
+
       {/* Header */}
       <header className="border-b border-white/5 bg-background/50 backdrop-blur-md sticky top-0 z-50">
         <div className="container mx-auto px-6 h-20 flex items-center justify-between">
@@ -116,14 +132,21 @@ export default function DockerForgePage() {
           </div>
           <nav className="hidden md:flex items-center gap-8">
             <a href="#" className="text-sm font-medium text-muted-foreground hover:text-primary transition-colors">Documentation</a>
-            <a href="#" className="text-sm font-medium text-muted-foreground hover:text-primary transition-colors">Pricing</a>
             <Button variant="ghost" size="sm" className="gap-2 text-muted-foreground">
               <Github className="w-4 h-4" />
-              Star on GitHub
+              Star
             </Button>
-            <Button className="rounded-full bg-white/5 border border-white/10 hover:bg-white/10 px-6">
-              Sign In
-            </Button>
+            
+            {user ? (
+              <UserMenu />
+            ) : (
+              <Button 
+                onClick={() => setIsAuthModalOpen(true)}
+                className="rounded-full bg-white/5 border border-white/10 hover:bg-white/10 px-6"
+              >
+                Sign In
+              </Button>
+            )}
           </nav>
         </div>
       </header>
@@ -175,11 +198,24 @@ export default function DockerForgePage() {
                     <span className="bg-gradient-to-r from-primary via-secondary to-primary animate-gradient bg-clip-text text-transparent">Docker Environments</span>
                   </h1>
                   <p className="text-xl text-muted-foreground max-w-2xl mx-auto">
-                    Drop your zipped project and let our AI handle the Dockerization. 
-                    Optimized, multi-stage, and secure by default.
+                    {user 
+                      ? "Drop your zipped project and let our AI handle the Dockerization." 
+                      : "Sign in to drop your project and let our AI handle the Dockerization."}
                   </p>
                 </div>
-                <DropZone onFileSelect={handleFileUpload} />
+                
+                <div className="relative">
+                  {!user && (
+                    <div className="absolute inset-0 z-10 bg-background/10 backdrop-blur-[2px] rounded-3xl flex items-center justify-center">
+                      <div className="glass-card p-6 rounded-2xl border border-white/10 flex flex-col items-center gap-4 animate-in zoom-in duration-300">
+                        <Lock className="w-8 h-8 text-primary" />
+                        <p className="font-bold text-center">Sign in to Upload Projects</p>
+                        <Button size="sm" onClick={() => setIsAuthModalOpen(true)}>Get Started</Button>
+                      </div>
+                    </div>
+                  )}
+                  <DropZone onFileSelect={handleFileUpload} />
+                </div>
               </div>
             )}
 

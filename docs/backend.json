@@ -1,0 +1,328 @@
+{
+  "entities": {
+    "User": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "User",
+      "type": "object",
+      "description": "Represents an authenticated user of the DockerForge application. This entity serves primarily to link application data to a specific user, with authentication handled by an external system.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the User entity."
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "Project": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Project",
+      "type": "object",
+      "description": "Represents a user's uploaded project archive, encapsulating its metadata and tracking its progression through the DockerForge workflow.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the Project entity."
+        },
+        "userId": {
+          "type": "string",
+          "description": "Reference to the User who owns this project. (Relationship: User 1:N Project)"
+        },
+        "name": {
+          "type": "string",
+          "description": "A user-friendly name for the project, often derived from the uploaded zip file name."
+        },
+        "description": {
+          "type": "string",
+          "description": "An optional, user-provided description for the project."
+        },
+        "uploadTimestamp": {
+          "type": "string",
+          "description": "Timestamp indicating when the project archive was originally uploaded.",
+          "format": "date-time"
+        },
+        "originalFileName": {
+          "type": "string",
+          "description": "The original file name of the uploaded project archive (e.g., 'my-express-app.zip')."
+        },
+        "currentStatus": {
+          "type": "string",
+          "description": "The current stage of the project within the DockerForge processing pipeline (e.g., 'Uploaded', 'Analyzing', 'Analyzed', 'Generating', 'Generated', 'Building', 'Built', 'Pushing', 'Pushed', 'Downloading', 'Downloaded', 'Failed')."
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "name",
+        "uploadTimestamp",
+        "originalFileName",
+        "currentStatus"
+      ]
+    },
+    "ProjectAnalysis": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "ProjectAnalysis",
+      "type": "object",
+      "description": "Stores the results of the automated tech stack analysis for a specific project.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the ProjectAnalysis entity."
+        },
+        "projectId": {
+          "type": "string",
+          "description": "Reference to the Project this analysis belongs to. (Relationship: Project 1:1 ProjectAnalysis)"
+        },
+        "detectedLanguage": {
+          "type": "string",
+          "description": "The primary programming language detected in the project (e.g., 'Node.js', 'Python', 'Java', 'Go')."
+        },
+        "detectedFramework": {
+          "type": "string",
+          "description": "The main framework detected in the project (e.g., 'Express', 'React', 'Next.js', 'Flask', 'Spring')."
+        },
+        "detectedDatabaseUsage": {
+          "type": "boolean",
+          "description": "Indicates whether database dependencies or configurations were detected in the project."
+        },
+        "detectedPorts": {
+          "type": "array",
+          "description": "A list of port numbers detected or hinted within the project's configuration files.",
+          "items": {
+            "type": "number"
+          }
+        },
+        "envFilesPresent": {
+          "type": "boolean",
+          "description": "Indicates whether '.env' or similar environment variable configuration files were found."
+        },
+        "analysisTimestamp": {
+          "type": "string",
+          "description": "Timestamp indicating when the project analysis was completed.",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "projectId",
+        "detectedLanguage",
+        "detectedFramework",
+        "detectedDatabaseUsage",
+        "detectedPorts",
+        "envFilesPresent",
+        "analysisTimestamp"
+      ]
+    },
+    "ProjectConfiguration": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "ProjectConfiguration",
+      "type": "object",
+      "description": "Stores the generated Dockerfile and docker-compose.yml content for a specific project, including any user modifications.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the ProjectConfiguration entity."
+        },
+        "projectId": {
+          "type": "string",
+          "description": "Reference to the Project this configuration belongs to. (Relationship: Project 1:1 ProjectConfiguration)"
+        },
+        "generatedDockerfile": {
+          "type": "string",
+          "description": "The complete content of the generated (or last edited) Dockerfile."
+        },
+        "generatedDockerCompose": {
+          "type": "string",
+          "description": "The complete content of the generated (or last edited) docker-compose.yml file."
+        },
+        "generationTimestamp": {
+          "type": "string",
+          "description": "Timestamp indicating when this configuration was initially generated by the system.",
+          "format": "date-time"
+        },
+        "lastEditedTimestamp": {
+          "type": "string",
+          "description": "Timestamp indicating when the configuration was last manually modified by the user.",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "projectId",
+        "generatedDockerfile",
+        "generatedDockerCompose",
+        "generationTimestamp"
+      ]
+    },
+    "BuildHistory": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "BuildHistory",
+      "type": "object",
+      "description": "Records the outcome and logs of each Docker build and deployment attempt for a project.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the BuildHistory entity."
+        },
+        "projectId": {
+          "type": "string",
+          "description": "Reference to the Project that this build record is associated with. (Relationship: Project 1:N BuildHistory)"
+        },
+        "buildStartTimestamp": {
+          "type": "string",
+          "description": "Timestamp indicating when the Docker build process began.",
+          "format": "date-time"
+        },
+        "buildEndTimestamp": {
+          "type": "string",
+          "description": "Timestamp indicating when the Docker build process concluded.",
+          "format": "date-time"
+        },
+        "status": {
+          "type": "string",
+          "description": "The final status of the build and associated action (e.g., 'Success', 'Failed', 'InProgress')."
+        },
+        "logOutput": {
+          "type": "string",
+          "description": "The full real-time log output captured during the build process."
+        },
+        "actionType": {
+          "type": "string",
+          "description": "The type of action performed after the build (e.g., 'PushToDockerHub', 'DownloadImage', 'LocalBuildOnly')."
+        },
+        "dockerHubRepositoryName": {
+          "type": "string",
+          "description": "The target Docker Hub repository name if the action was a 'PushToDockerHub' (e.g., 'myusername/my-project')."
+        },
+        "dockerHubImageTag": {
+          "type": "string",
+          "description": "The tag applied to the Docker image when pushing to Docker Hub (e.g., 'latest', 'v1.0')."
+        },
+        "downloadFileName": {
+          "type": "string",
+          "description": "The name of the downloaded '.tar' image file if the action was 'DownloadImage'."
+        }
+      },
+      "required": [
+        "id",
+        "projectId",
+        "buildStartTimestamp",
+        "status",
+        "logOutput",
+        "actionType"
+      ]
+    }
+  },
+  "auth": {
+    "providers": [
+      "password",
+      "anonymous"
+    ]
+  },
+  "firestore": {
+    "structure": [
+      {
+        "path": "/users/{userId}",
+        "definition": {
+          "entityName": "User",
+          "schema": {
+            "$ref": "#/backend/entities/User"
+          },
+          "description": "Stores basic profile information for an authenticated user. Documents are owned by the user whose UID matches the {userId} path parameter.",
+          "params": [
+            {
+              "name": "userId",
+              "description": "The unique Firebase Authentication UID of the user."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/users/{userId}/projects/{projectId}",
+        "definition": {
+          "entityName": "Project",
+          "schema": {
+            "$ref": "#/backend/entities/Project"
+          },
+          "description": "Contains metadata for a user's uploaded project. Each project document explicitly includes the 'userId' field, which is critical for authorization independence, allowing security rules to directly verify ownership against the authenticated user's UID.",
+          "params": [
+            {
+              "name": "userId",
+              "description": "The unique Firebase Authentication UID of the project owner."
+            },
+            {
+              "name": "projectId",
+              "description": "The unique identifier for the project."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/users/{userId}/projects/{projectId}/analysis/{projectId}",
+        "definition": {
+          "entityName": "ProjectAnalysis",
+          "schema": {
+            "$ref": "#/backend/entities/ProjectAnalysis"
+          },
+          "description": "Stores the detailed tech stack analysis results for a specific project. The document ID matches the projectId to ensure a 1:1 relationship. **Includes denormalized 'userId' from the parent path for authorization independence, and 'projectId' for direct lookup.**",
+          "params": [
+            {
+              "name": "userId",
+              "description": "The unique Firebase Authentication UID of the project owner."
+            },
+            {
+              "name": "projectId",
+              "description": "The unique identifier for the project, also serving as the document ID for this analysis record."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/users/{userId}/projects/{projectId}/configurations/{projectId}",
+        "definition": {
+          "entityName": "ProjectConfiguration",
+          "schema": {
+            "$ref": "#/backend/entities/ProjectConfiguration"
+          },
+          "description": "Holds the generated Dockerfile and docker-compose.yml content for a project. The document ID matches the projectId to ensure a 1:1 relationship. **Includes denormalized 'userId' from the parent path for authorization independence, and 'projectId' for direct lookup.**",
+          "params": [
+            {
+              "name": "userId",
+              "description": "The unique Firebase Authentication UID of the project owner."
+            },
+            {
+              "name": "projectId",
+              "description": "The unique identifier for the project, also serving as the document ID for this configuration record."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/users/{userId}/projects/{projectId}/buildHistory/{buildHistoryId}",
+        "definition": {
+          "entityName": "BuildHistory",
+          "schema": {
+            "$ref": "#/backend/entities/BuildHistory"
+          },
+          "description": "Records individual Docker build and deployment attempts for a project. **Includes denormalized 'userId' from the parent path for authorization independence, and 'projectId' for direct lookup.**",
+          "params": [
+            {
+              "name": "userId",
+              "description": "The unique Firebase Authentication UID of the project owner."
+            },
+            {
+              "name": "projectId",
+              "description": "The unique identifier of the project this build history belongs to."
+            },
+            {
+              "name": "buildHistoryId",
+              "description": "The unique identifier for this specific build attempt record."
+            }
+          ]
+        }
+      }
+    ],
+    "reasoning": "The recommended Firestore structure for DockerForge prioritizes security, scalability, and debuggability by strictly adhering to the core design principles and strategy mandates. The overarching strategy is to organize all user-specific data under a user's unique ID, creating a clear and explicit ownership hierarchy.\n\n**Authorization Independence via Denormalization (CRITICAL):**\nThis design achieves Authorization Independence by explicitly denormalizing the `userId` into all relevant documents. For example, while `Project` documents are naturally located under `/users/{userId}/projects/{projectId}`, and thus inherit `userId` from the path, the sub-collections like `analysis`, `configurations`, and `buildHistory` **will also explicitly include a `userId` field within their documents**. This means that a `ProjectAnalysis` document, located at `/users/{userId}/projects/{projectId}/analysis/{projectId}`, will contain `resource.data.userId` which can be directly compared against `request.auth.uid`. This eliminates the need for `get()` calls in security rules to check parent documents for ownership, making rules atomic, simpler to write, and much more performant. It also allows for atomic creation/updates across related entities.\n\n**Structural Segregation for Homogeneous Security Posture:**\nAll documents within `/users/{userId}/projects/{projectId}/...` share the same security posture: they are owned by and accessible only to the `{userId}` specified in the path and denormalized in the document. There is no mixing of public, collaborative, or private data within these user-specific collections, simplifying rule logic significantly.\n\n**QAPs (Rules are not Filters) for Secure List Operations:**\nBy adopting a strict hierarchical structure where all user data lives under `/users/{userId}/...`, `list` operations become inherently secure and efficient. When a user queries `/users/{request.auth.uid}/projects`, Firestore security rules can directly evaluate `allow list: if request.auth.uid == userId;` (where `userId` is the wildcard in the path). This pattern ensures that a user can only list *their own* projects and associated data. Since the `userId` is part of the path, Firestore automatically restricts the scope of the query to the authenticated user's data, eliminating the need for client-side filtering or inefficient security rule-based filtering (which can lead to failed queries). This design ensures that all `list` queries initiated by an authenticated user will only ever return data explicitly owned by that user, making the system highly predictable and robust.\n\n**Access Modeling:**\n*   **Private Data:** All data (`User` profile, `Project`, `ProjectAnalysis`, `ProjectConfiguration`, `BuildHistory`) is considered private to the authenticated user and is accessed via path-based ownership (`/users/{userId}/...`).\n*   **Hierarchical Paths:** The structure `/users/{userId}/projects/{projectId}/...` clearly represents the 1:N relationship of a User to Projects, and then 1:1 or 1:N relationships for sub-entities within a project.\n*   **1:1 Relationships:** For `ProjectAnalysis` and `ProjectConfiguration`, which are 1:1 relationships with `Project`, the document ID in their respective subcollections will be the same as the `projectId` to maintain uniqueness and simplify data retrieval.\n\n**Data Clarity and Predictability:**\nSemantic naming conventions like `{userId}` and `{projectId}` are used for wildcards. The `currentStatus` field in `Project` explicitly models the project's workflow state, adhering to explicit state modeling. Denormalized fields ensure that all necessary authorization context is available within each document."
+  }
+}
