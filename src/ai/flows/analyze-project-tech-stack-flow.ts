@@ -41,7 +41,7 @@ const analyzeProjectTechStackPrompt = ai.definePrompt({
   name: 'analyzeProjectTechStackPrompt',
   input: {schema: AnalyzeProjectTechStackInputSchema},
   output: {schema: AnalyzeProjectTechStackOutputSchema},
-  prompt: `You are an expert software architect and infrastructure engineer. Your task is to analyze the provided project configuration files and accurately identify its tech stack, including the primary programming language, framework, database usage, and potential port numbers. Provide a concise summary.
+  prompt: `You are an expert software architect and infrastructure engineer. Your task is to analyze the provided project configuration files and accurately identify its tech stack.
 
 Project Name: {{{projectName}}}
 
@@ -59,48 +59,6 @@ requirements.txt content:
 \`\`\`
 {{/if}}
 
-{{#if pyprojectTomlContent}}
-pyproject.toml content:
-\`\`\`toml
-{{{pyprojectTomlContent}}}
-\`\`\`
-{{/if}}
-
-{{#if goModContent}}
-go.mod content:
-\`\`\`go
-{{{goModContent}}}
-\`\`\`
-{{/if}}
-
-{{#if pomXmlContent}}
-pom.xml content:
-\`\`\`xml
-{{{pomXmlContent}}}
-\`\`\`
-{{/if}}
-
-{{#if buildGradleContent}}
-build.gradle content:
-\`\`\`gradle
-{{{buildGradleContent}}}
-\`\`\`
-{{/if}}
-
-{{#if gemfileContent}}
-Gemfile content:
-\`\`\`ruby
-{{{gemfileContent}}}
-\`\`\`
-{{/if}}
-
-{{#if composerJsonContent}}
-composer.json content:
-\`\`\`json
-{{{composerJsonContent}}}
-\`\`\`
-{{/if}}
-
 {{#if envFileContent}}
 Environment file content:
 \`\`\`
@@ -109,14 +67,13 @@ Environment file content:
 {{/if}}
 
 Carefully analyze the provided content and determine the:
-- Primary programming language (e.g., Node.js, Python, Java, Go, PHP, Ruby). Default to "Unknown" if not clearly identifiable.
-- Main framework used (e.g., Next.js, Express, React, Flask, Django, Spring, Rails, Laravel). Default to "None detected" if not applicable or found.
-- Any detected database usage (e.g., PostgreSQL, MongoDB, MySQL, SQLite, None detected). Look for database drivers or connection strings.
-- An array of common or configured port numbers the application might use. Look for 'port', 'PORT' variables, or common framework defaults.
+- Primary programming language.
+- Main framework used.
+- Any detected database usage.
+- An array of common or configured port numbers.
 - A natural language summary of your findings.
 
-Output your response as a JSON object matching the \`AnalyzeProjectTechStackOutput\` schema, with all fields populated. Ensure the summary is comprehensive yet succinct.
-`,
+Output your response as a JSON object matching the AnalyzeProjectTechStackOutput schema.`,
 });
 
 const analyzeProjectTechStackFlow = ai.defineFlow(

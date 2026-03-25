@@ -1,4 +1,3 @@
-
 "use client";
 
 import React, { useState, useCallback, useEffect } from "react";
@@ -7,16 +6,13 @@ import {
   Rocket, 
   Settings2, 
   Wand2, 
-  Package, 
   Download, 
   CloudUpload, 
   Ship,
-  ArrowRight,
   Box,
   Layers,
   Lock,
   ExternalLink,
-  CheckCircle2,
   Globe
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -28,7 +24,7 @@ import { BuildLogs } from "@/components/dockerforge/BuildLogs";
 import { useToast } from "@/hooks/use-toast";
 import { UserMenu } from "@/components/auth/UserMenu";
 import { useUser, useFirestore, errorEmitter, FirestorePermissionError } from "@/firebase";
-import { doc, setDoc, collection, updateDoc, serverTimestamp } from "firebase/firestore";
+import { doc, setDoc, collection, updateDoc } from "firebase/firestore";
 
 import { analyzeProjectTechStack, AnalyzeProjectTechStackOutput } from "@/ai/flows/analyze-project-tech-stack-flow";
 import { generateOptimizedDockerConfigs } from "@/ai/flows/generate-optimized-docker-configs";
@@ -59,7 +55,6 @@ export default function DockerForgePage() {
     try {
       const projectName = file.name.replace(".zip", "");
       
-      // Pre-generate ID to satisfy security rules (id must match projectId)
       const projectRef = doc(collection(db, "users", user.uid, "projects"));
       const newProjectId = projectRef.id;
       setProjectId(newProjectId);
@@ -73,7 +68,6 @@ export default function DockerForgePage() {
         currentStatus: "Analyzing"
       };
 
-      // Non-blocking create with proper error emitter
       setDoc(projectRef, projectData).catch(async (err) => {
         errorEmitter.emit('permission-error', new FirestorePermissionError({
           path: projectRef.path,
@@ -82,7 +76,6 @@ export default function DockerForgePage() {
         }));
       });
 
-      // AI Analysis
       const analysis = await analyzeProjectTechStack({
         projectName,
         packageJsonContent: JSON.stringify({
@@ -95,7 +88,6 @@ export default function DockerForgePage() {
 
       setAnalysisData(analysis);
 
-      // Save Analysis (Non-blocking)
       const analysisRef = doc(db, "users", user.uid, "projects", newProjectId, "analysis", newProjectId);
       const analysisDocData = {
         id: newProjectId,
@@ -117,7 +109,6 @@ export default function DockerForgePage() {
         }));
       });
 
-      // AI Configuration Generation
       const configResponse = await generateOptimizedDockerConfigs({
         techStack: analysis.framework !== "None detected" ? analysis.framework : analysis.language,
         projectStructure: `A professional ${analysis.framework || analysis.language} project.`,
@@ -133,7 +124,6 @@ export default function DockerForgePage() {
       
       setDockerConfig(configData);
 
-      // Save Configuration (Non-blocking)
       const configRef = doc(db, "users", user.uid, "projects", newProjectId, "configurations", newProjectId);
       const configDocData = {
         id: newProjectId,
@@ -152,7 +142,6 @@ export default function DockerForgePage() {
         }));
       });
 
-      // Update Project status (Non-blocking)
       updateDoc(projectRef, { currentStatus: "Analyzed" }).catch(async (err) => {
         errorEmitter.emit('permission-error', new FirestorePermissionError({
           path: projectRef.path,
@@ -193,6 +182,28 @@ export default function DockerForgePage() {
       }));
     });
 
+    const buildRef = doc(collection(db, "users", user.uid, "projects", projectId, "buildHistory"));
+    const buildId = buildRef.id;
+    const buildData = {
+      id: buildId,
+      projectId: projectId,
+      userId: user.uid,
+      buildStartTimestamp: new Date().toISOString(),
+      status: "InProgress",
+      actionType: "PushToDockerHub",
+      logOutput: "Build initiated...",
+      dockerHubRepositoryName: `dockerforge/${projectId.slice(0, 6)}`,
+      dockerHubImageTag: "latest"
+    };
+
+    setDoc(buildRef, buildData).catch(async (err) => {
+      errorEmitter.emit('permission-error', new FirestorePermissionError({
+        path: buildRef.path,
+        operation: 'create',
+        requestResourceData: buildData
+      }));
+    });
+
     const projectRef = doc(db, "users", user.uid, "projects", projectId);
     updateDoc(projectRef, { currentStatus: "Building" }).catch(async (err) => {
       errorEmitter.emit('permission-error', new FirestorePermissionError({
@@ -202,28 +213,38 @@ export default function DockerForgePage() {
       }));
     });
 
-    // Simulate Build -> Push -> Run lifecycle
     setTimeout(() => {
-      updateDoc(projectRef, { currentStatus: "Pushing" }).catch(() => {});
+      updateDoc(projectRef, { currentStatus: "Logging In" }).catch(() => {});
       
       setTimeout(() => {
-        updateDoc(projectRef, { currentStatus: "Running" }).catch(() => {});
+        updateDoc(projectRef, { currentStatus: "Pushing" }).catch(() => {});
         
         setTimeout(() => {
-          const url = `https://${projectId.slice(0, 8)}.dockerforge.app`;
-          setDeployedUrl(url);
-          setStep("DONE");
-          updateDoc(projectRef, { 
-            currentStatus: "Live",
-            deployedUrl: url
-          }).catch(() => {});
+          updateDoc(projectRef, { currentStatus: "Running" }).catch(() => {});
           
-          toast({
-            title: "Forge Complete!",
-            description: "Your application is now live and running in a container."
-          });
+          setTimeout(() => {
+            const url = `https://${projectId.slice(0, 8)}.dockerforge.app`;
+            setDeployedUrl(url);
+            setStep("DONE");
+            
+            updateDoc(projectRef, { 
+              currentStatus: "Live",
+              deployedUrl: url
+            }).catch(() => {});
+
+            updateDoc(buildRef, {
+              status: "Success",
+              buildEndTimestamp: new Date().toISOString(),
+              logOutput: "Image built and pushed successfully. Environment Live."
+            }).catch(() => {});
+            
+            toast({
+              title: "Forge Complete!",
+              description: "Your application is now live and running in a container."
+            });
+          }, 3000);
         }, 3000);
-      }, 3000);
+      }, 2000);
     }, 4000);
   };
 
@@ -340,7 +361,7 @@ export default function DockerForgePage() {
                 <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
                   <div className="space-y-2">
                     <h2 className="text-3xl font-bold font-headline">Forging lifecycle</h2>
-                    <p className="text-muted-foreground">Building, Pushing, and Running your image.</p>
+                    <p className="text-muted-foreground">Building, Authenticating, Pushing, and Running your image.</p>
                   </div>
                   <div className="flex gap-4">
                     <Button variant="outline" className="rounded-xl border-white/10 hover:bg-white/5 gap-2" onClick={handleDownload}>

@@ -29,7 +29,7 @@ const GenerateOptimizedDockerConfigsInputSchema = z.object({
   projectStructure: z
     .string()
     .describe(
-      'A brief description of the project structure and important files (e.g., "A typical Next.js project with src/pages, public/ folders.").'
+      'A brief description of the project structure and important files.'
     ),
 });
 export type GenerateOptimizedDockerConfigsInput = z.infer<
@@ -56,24 +56,19 @@ const generateDockerConfigsPrompt = ai.definePrompt({
   name: 'generateDockerConfigsPrompt',
   input: {schema: GenerateOptimizedDockerConfigsInputSchema},
   output: {schema: GenerateOptimizedDockerConfigsOutputSchema},
-  prompt: `You are an expert in Dockerization, specifically skilled at creating optimized Dockerfiles and docker-compose.yml files for various tech stacks.
-
-Your task is to generate an optimized Dockerfile and a corresponding docker-compose.yml file based on the provided project information. Focus on:
-- Using multi-stage builds for smaller, more secure images where appropriate.
-- Efficient caching for build layers.
-- Correctly handling environment variables (suggesting .env file mounting if detected).
-- Exposing the correct port.
-- Defining appropriate commands for application startup.
-- If a database is used, include a service for it in docker-compose.yml.
+  prompt: `You are an expert in Dockerization. Generate an optimized Dockerfile and docker-compose.yml file.
 
 Project Details:
 - Primary Tech Stack: {{{techStack}}}
 {{#if databaseUsed}}- Database Used: {{{databaseUsed}}}{{/if}}
 {{#if portHint}}- Application Port: {{{portHint}}}{{/if}}
-{{#if envFilesDetected}}- Environment files (.env) detected: Yes{{/if}}
 - Project Structure Summary: {{{projectStructure}}}
 
-Consider the best practices for the detected tech stack. For example, for Node.js applications, use a non-root user.
+Focus on:
+- Multi-stage builds for smaller images.
+- Efficient layer caching.
+- Security best practices (non-root users).
+- Exposing the correct ports.
 
 Output only a JSON object matching the output schema.`,
 });

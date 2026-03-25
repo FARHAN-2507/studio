@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState, useRef } from "react";
-import { Terminal, Shield, CheckCircle2, Loader2, Cloud, Play } from "lucide-react";
+import { Terminal, Shield, CheckCircle2, Loader2, Cloud, Play, Key } from "lucide-react";
 import { ScrollArea } from "@/components/ui/scroll-area";
 
 const mockBuildLogs = [
@@ -16,9 +16,14 @@ const mockBuildLogs = [
   "Successfully built image dockerforge:latest",
 ];
 
+const mockLoginLogs = [
+  "Authenticating with Docker Hub...",
+  "docker login -u $DOCKER_USERNAME -p **********",
+  "Login Succeeded",
+];
+
 const mockPushLogs = [
   "Preparing to push to Docker Hub...",
-  "Authenticating with registry...",
   "Pushing layer 4f0c8... [OK]",
   "Pushing layer 3286f... [OK]",
   "Pushed successfully to docker.io/dockerforge/project:latest",
@@ -38,12 +43,13 @@ interface BuildLogsProps {
 
 export function BuildLogs({ status }: BuildLogsProps) {
   const [logs, setLogs] = useState<string[]>([]);
-  const [phase, setPhase] = useState<"BUILD" | "PUSH" | "RUN">("BUILD");
+  const [phase, setPhase] = useState<"BUILD" | "LOGIN" | "PUSH" | "RUN">("BUILD");
   const [currentIndex, setCurrentIndex] = useState(0);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let currentPhaseLogs = mockBuildLogs;
+    if (phase === "LOGIN") currentPhaseLogs = mockLoginLogs;
     if (phase === "PUSH") currentPhaseLogs = mockPushLogs;
     if (phase === "RUN") currentPhaseLogs = mockRunLogs;
 
@@ -56,6 +62,11 @@ export function BuildLogs({ status }: BuildLogsProps) {
     } else {
       // Transition phases
       if (phase === "BUILD") {
+        setTimeout(() => {
+          setPhase("LOGIN");
+          setCurrentIndex(0);
+        }, 1000);
+      } else if (phase === "LOGIN") {
         setTimeout(() => {
           setPhase("PUSH");
           setCurrentIndex(0);
@@ -77,6 +88,7 @@ export function BuildLogs({ status }: BuildLogsProps) {
 
   const getPhaseIcon = () => {
     if (phase === "BUILD") return <Terminal className="w-4 h-4 text-primary" />;
+    if (phase === "LOGIN") return <Key className="w-4 h-4 text-yellow-400" />;
     if (phase === "PUSH") return <Cloud className="w-4 h-4 text-blue-400" />;
     return <Play className="w-4 h-4 text-secondary" />;
   };
@@ -100,7 +112,7 @@ export function BuildLogs({ status }: BuildLogsProps) {
           {logs.map((log, i) => (
             <div key={i} className="flex gap-3">
               <span className="text-muted-foreground select-none opacity-30">{(i + 1).toString().padStart(2, '0')}</span>
-              <span className={log.includes("STEP") || log.includes("Phase") ? "text-primary font-bold" : "text-foreground/80"}>
+              <span className={log.includes("STEP") || log.includes("Phase") || log.includes("Succeeded") ? "text-primary font-bold" : "text-foreground/80"}>
                 {log}
               </span>
             </div>
