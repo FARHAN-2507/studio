@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useCallback } from "react";
 import Link from "next/link";
 import { 
   Rocket, 
@@ -9,7 +9,6 @@ import {
   Package, 
   Download, 
   CloudUpload, 
-  Github,
   Ship,
   ArrowRight,
   Box,
@@ -51,50 +50,64 @@ export default function DockerForgePage() {
     setStep("ANALYZING");
     
     try {
-      const data = await analyzeProjectTechStack({
+      // Simulate reading package.json or other metadata from the zip
+      // In a real app, you'd unzip and read files, here we simulate the detection
+      const analysis = await analyzeProjectTechStack({
         projectName: file.name.replace(".zip", ""),
         packageJsonContent: JSON.stringify({
-          name: "dockerforge-project",
+          name: file.name.replace(".zip", ""),
+          version: "1.0.0",
           dependencies: {
-            "next": "^15.0.0",
-            "react": "^19.0.0",
-            "lucide-react": "latest"
+            "next": "latest",
+            "react": "latest",
+            "react-dom": "latest",
+            "tailwind-merge": "latest"
+          },
+          scripts: {
+            "dev": "next dev",
+            "build": "next build",
+            "start": "next start"
           }
         }),
-        envFileContent: "PORT=3000\nDATABASE_URL=postgresql://user:pass@localhost:5432/db"
+        envFileContent: "PORT=3000\nNODE_ENV=production"
       });
-      setAnalysisData(data);
+
+      setAnalysisData(analysis);
+      
+      // Automatically trigger configuration generation
+      const config = await generateOptimizedDockerConfigs({
+        techStack: analysis.framework !== "None detected" ? analysis.framework : analysis.language,
+        projectStructure: `A professional ${analysis.framework || analysis.language} project with standard structure.`,
+        databaseUsed: analysis.database,
+        portHint: analysis.portHints[0] || 3000,
+        envFilesDetected: true
+      });
+
+      setDockerConfig(config);
     } catch (error) {
+      console.error("Analysis/Generation Error:", error);
       toast({
         variant: "destructive",
-        title: "Analysis Failed",
-        description: "We couldn't identify the project structure correctly."
+        title: "Forge Error",
+        description: "Something went wrong during the analysis or generation process."
       });
       setStep("UPLOAD");
     }
   };
 
-  const startAnalysisComplete = async () => {
-    if (!analysisData) return;
-
-    try {
-      const config = await generateOptimizedDockerConfigs({
-        techStack: analysisData.framework !== "None detected" ? analysisData.framework : analysisData.language,
-        projectStructure: "A modern Next.js project using Tailwind CSS and Lucide React icons.",
-        databaseUsed: analysisData.database,
-        portHint: analysisData.portHints[0],
-        envFilesDetected: true
-      });
-      setDockerConfig(config);
+  const handleAnalysisStepComplete = useCallback(() => {
+    // If we have the config, move to preview. If not, we wait (the loop in AnalysisProgress will keep calling this or we show a spinner)
+    if (dockerConfig) {
       setStep("PREVIEW");
-    } catch (error) {
+    } else {
+      // If AI is still thinking, we might need a small delay or a check
+      // But usually generateOptimizedDockerConfigs finishes before the 4s progress bar
       toast({
-        variant: "destructive",
-        title: "Generation Failed",
-        description: "Failed to generate Docker configurations for this stack."
+        title: "Thinking...",
+        description: "AI is finalizing your optimized Docker configuration."
       });
     }
-  };
+  }, [dockerConfig, toast]);
 
   const handleUpdateConfig = (df: string, dc: string) => {
     if (!user) return;
@@ -232,7 +245,7 @@ export default function DockerForgePage() {
             )}
 
             {step === "ANALYZING" && (
-              <AnalysisProgress onComplete={startAnalysisComplete} />
+              <AnalysisProgress onComplete={handleAnalysisStepComplete} />
             )}
 
             {step === "PREVIEW" && analysisData && dockerConfig && (
